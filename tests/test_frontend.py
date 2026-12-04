@@ -1,0 +1,48 @@
+import os, tempfile
+os.environ["STATE_PATH"] = os.path.join(tempfile.mkdtemp(), "state.json")
+os.environ.pop("BACKEND_URL", None)
+os.environ.pop("GEMINI_API_KEY", None)
+from streamlit.testing.v1 import AppTest
+
+APP = os.path.join(os.path.dirname(__file__), "..", "frontend", "app.py")
+
+
+def run(module):
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    at.sidebar.selectbox[0].set_value(module).run()
+    return at
+
+
+def test_every_page_loads_without_exception():
+    for m in [s for s in AppTest.from_file(APP).run().sidebar.selectbox[0].options]:
+        at = run(m)
+        assert not at.exception, (m, at.exception)
+
+
+def test_autoreply_local_flow_and_duplicate():
+    at = run("1. Gemini Auto-Reply Webhook")
+    ti = {t.label: t for t in at.text_input}
+    ti["comment_id"].set_value("dup-1"); ti["author"].set_value("lee")
+    at.text_area[0].set_value("When will my order ship?")
+    at.button[1].click().run()
+    assert not at.exception and any("Accepted" in s.value for s in at.success)
+    at.button[1].click().run()
+    assert any("already received" in i.value for i in at.info)
+
+
+def test_autoreply_rejects_empty_content():
+    at = run("1. Gemini Auto-Reply Webhook")
+    at.text_input[2].set_value("lee")
+    at.button[1].click().run()
+    assert any("content" in e.value for e in at.error)
+
+
+def test_benchmark_page():
+    at = run("2. Titanic ML Benchmark & EDA")
+    at.button[0].click().run()
+    assert not at.exception and any("completed" in s.value for s in at.success)
+
+
+def test_vision_pages_degrade_gracefully():
+    at = run("3. ResNet-18 Image Classification")
+    assert not at.exception

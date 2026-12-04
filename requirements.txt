@@ -1,0 +1,19 @@
+# Core app (enough for Streamlit Community Cloud)
+streamlit>=1.50
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+requests>=2.31
+pydantic>=2.5
+python-dotenv>=1.0
+pandas>=2.0
+numpy>=1.26
+jinja2>=3.1
+matplotlib>=3.8
+scikit-learn>=1.4
+xgboost>=2.0
+pypdf>=4.0
+pillow>=10.0
+google-genai>=1.0
+# Vision (ResNet-18 / YOLOv8): large downloads, see requirements-vision.txt
+-r requirements-vision.txt

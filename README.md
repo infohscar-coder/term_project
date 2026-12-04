@@ -1,0 +1,42 @@
+# AI & Data Analysis Integrated Web Service
+
+Streamlit UI (`frontend/app.py`) + FastAPI backend (`backend/`) + shared engine (`core/`).
+Modules: Gemini auto-reply webhook · Titanic 6-model benchmark & EDA · MovieLens EDA (2nd dataset, `wesm/pydata-book`) · ResNet-18 · YOLOv8 · RAG Q&A.
+
+**Backend optional:** if `BACKEND_URL` is unset or unreachable (3 s connect timeout), the UI runs the same engine in-process and says so in the sidebar. This is what happens on Streamlit Cloud.
+
+## Setup
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt   # add -r requirements-dev.txt for tests
+copy .env.example .env            # then put your key in .env (git-ignored)
+```
+
+## Run
+```bash
+uvicorn backend.main:app --reload --port 8000     # terminal 1 (API docs: http://localhost:8000/docs)
+streamlit run frontend/app.py                     # terminal 2
+```
+Streamlit alone also works (local engine). Set `BACKEND_URL=http://localhost:8000` in `.env` to use the API.
+
+## Environment variables / Streamlit Secrets
+| Name | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Gemini key. Without it: template replies / extractive RAG answers (clearly labelled). |
+| `GEMINI_MODEL` | Optional, default `gemini-3.5-flash-lite` |
+| `BACKEND_URL` | Optional FastAPI URL |
+
+Streamlit Cloud: *App → Settings → Secrets*, e.g. `GEMINI_API_KEY = "..."`.
+
+## Webhook
+`POST /webhook/comment` `{comment_id, post_id, author, content}` → 422 if a field is missing/empty; a repeated `comment_id` is returned with `duplicate: true` and **not** reprocessed. Statuses: `pending → processing → completed | failed`. Also: `GET /comments[?status=]`, `GET /comments/{id}`, `POST /comments/{id}/retry`, `GET /errors`, `GET|PUT /settings`.
+
+## Data / models
+Datasets download once from `wesm/pydata-book` (3rd-edition/datasets) into `data/` (git-ignored). Optional: put fine-tuned weights at `models/resnet18_catdog.pt` (class 0 = cat, 1 = dog) — otherwise ImageNet ResNet-18 is used. YOLOv8n weights auto-download.
+
+## Tests
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
