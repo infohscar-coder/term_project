@@ -15,5 +15,9 @@ xgboost>=2.0
 pypdf>=4.0
 pillow>=10.0
 google-genai>=1.0
-# Vision (ResNet-18 / YOLOv8): large downloads, see requirements-vision.txt
--r requirements-vision.txt
+# Vision (ResNet-18 / YOLOv8). CPU-only torch wheels keep the install small enough for Streamlit Cloud.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+ultralytics>=8.3
+opencv-python-headless
