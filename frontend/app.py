@@ -1,6 +1,7 @@
 """Streamlit UI. Talks to the FastAPI backend when BACKEND_URL is set and reachable (short timeouts),
 otherwise transparently runs the same engine in-process, so Streamlit Cloud works without a separate server."""
 import base64
+import importlib.util
 import sys
 import uuid
 from pathlib import Path
@@ -22,7 +23,62 @@ from core.llm import llm_configured
 BACKEND_URL = (get_secret("BACKEND_URL") or "").strip().rstrip("/")
 CONNECT_TIMEOUT, READ_TIMEOUT = 3, 60
 
-st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", layout="wide")
+st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon="🤖", layout="wide")
+
+CSS = """
+<style>
+:root{--brand:#2F5BEA;--ink:#1B2430;--muted:#6B7685;--line:#E3E8F1;}
+.block-container{padding-top:2rem;padding-bottom:3rem;max-width:1200px;}
+footer{visibility:hidden;}
+h1,h2,h3{letter-spacing:-.01em;color:var(--ink);}
+[data-testid="stSidebar"]{border-right:1px solid var(--line);}
+[data-testid="stSidebar"] .block-container{padding-top:1.5rem;}
+.brand{font-weight:800;font-size:1.15rem;color:var(--ink);margin-bottom:.1rem;}
+.brand span{color:var(--brand);}
+.brand-sub{color:var(--muted);font-size:.8rem;margin-bottom:1rem;}
+.hero{background:linear-gradient(135deg,#1E3A8A 0%,#2F5BEA 60%,#5B8DEF 100%);color:#fff;
+  padding:26px 32px;border-radius:16px;margin-bottom:1.4rem;box-shadow:0 6px 18px rgba(47,91,234,.18);}
+.hero h1{color:#fff;font-size:1.9rem;margin:0 0 .3rem 0;padding:0;}
+.hero p{margin:0;opacity:.9;font-size:1rem;}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;height:100%;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);}
+.card h4{margin:.2rem 0 .35rem 0;font-size:1.02rem;color:var(--ink);}
+.card p{margin:0;color:var(--muted);font-size:.88rem;line-height:1.45;}
+.card .icon{font-size:1.6rem;}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.74rem;font-weight:600;margin-top:.6rem;}
+.pill.ok{background:#E7F8EF;color:#0F7B43;} .pill.warn{background:#FFF4DB;color:#8A5A00;}
+[data-testid="stMetric"]{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);}
+[data-testid="stMetricLabel"]{color:var(--muted);}
+[data-testid="stMetricValue"]{font-size:1.45rem;}
+[data-testid="stMetricValue"] > div{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2;}
+.stTabs [data-baseweb="tab"]{font-weight:600;}
+.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{border-radius:10px;font-weight:600;}
+[data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+[data-testid="stForm"]{border:1px solid var(--line);border-radius:14px;background:#fff;padding:1.2rem 1.4rem;}
+[data-testid="stFileUploader"] section{border-radius:12px;background:#fff;}
+.app-footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);}
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
+
+
+def hero(title: str, subtitle: str):
+    st.markdown(f'<div class="hero"><h1>{title}</h1><p>{subtitle}</p></div>', unsafe_allow_html=True)
+
+
+def card(icon: str, title: str, text: str, pill: str = "", ok: bool = True):
+    badge = f'<span class="pill {"ok" if ok else "warn"}">{pill}</span>' if pill else ""
+    st.markdown(f'<div class="card"><div class="icon">{icon}</div><h4>{title}</h4><p>{text}</p>{badge}</div>',
+                unsafe_allow_html=True)
+
+
+def has_pkg(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def csv_button(label: str, frame: pd.DataFrame, filename: str, key: str):
+    st.download_button(label, frame.to_csv(index=False).encode("utf-8-sig"), filename, "text/csv", key=key)
 
 
 class ApiError(Exception):
@@ -76,15 +132,18 @@ def df(records) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ sidebar
-st.title("🤖 AI & Data Analysis Integrated Web Service")
-module = st.sidebar.selectbox("Select AI Module", [
+MODULES = [
     "1. Gemini Auto-Reply Webhook",
     "2. Titanic ML Benchmark & EDA",
     "3. ResNet-18 Image Classification",
     "4. YOLOv8 Object Detection",
     "5. RAG Document Q&A",
-])
+]
+OVERVIEW = "🏠 Overview"
 with st.sidebar:
+    st.markdown('<div class="brand">AI & Data <span>Analysis</span></div>'
+                '<div class="brand-sub">Integrated web service · Term project</div>', unsafe_allow_html=True)
+    module = st.radio("Select AI Module", [OVERVIEW, *MODULES])
     st.divider()
     if BACKEND_URL and backend_online(BACKEND_URL):
         st.success("Backend: online")
@@ -93,6 +152,40 @@ with st.sidebar:
     else:
         st.info("Backend: not configured (BACKEND_URL). Using the built-in local engine.")
     st.caption("Gemini key: " + ("✅ configured" if llm_configured() else "❌ not set — template/extractive fallbacks are used"))
+
+
+# ------------------------------------------------------------------ Overview
+def page_overview():
+    hero("AI & Data Analysis Integrated Web Service",
+         "Auto-reply webhook · ML benchmark & EDA · image classification · object detection · document Q&A")
+    engine = "FastAPI" if (BACKEND_URL and backend_online(BACKEND_URL)) else "Built-in"
+    comments = autoreply.STORE.all()
+    c = st.columns(4)
+    c[0].metric("Engine", engine)
+    c[1].metric("Gemini", "Connected" if llm_configured() else "Fallback")
+    c[2].metric("Comments handled", len(comments))
+    c[3].metric("Failed", sum(r["status"] == "failed" for r in comments))
+
+    st.subheader("Modules")
+    vision_ok = has_pkg("torch") and has_pkg("torchvision")
+    yolo_ok = has_pkg("ultralytics")
+    cards = [
+        ("💬", "Gemini Auto-Reply Webhook", "Validated webhook with duplicate protection, status tracking, settings and error log.", "Ready", True),
+        ("📊", "Titanic Benchmark & EDA", "Six models compared on Recall, F1, AUROC and PRAUC, plus a second dataset (MovieLens).", "Ready", True),
+        ("🖼️", "ResNet-18 Classification", "Cat vs. dog prediction with confidence bars and top-5 classes.", "Ready" if vision_ok else "Needs PyTorch", vision_ok),
+        ("🔍", "YOLOv8 Detection", "Bounding boxes, class counts and a detections table on your own images.", "Ready" if yolo_ok else "Needs ultralytics", yolo_ok),
+        ("📚", "RAG Document Q&A", "Upload a TXT/PDF and get answers grounded in the document, or a clear 'not found'.", "Ready", True),
+    ]
+    cols = st.columns(3)
+    for i, (ic, t, d, pill, ok) in enumerate(cards):
+        with cols[i % 3]:
+            card(ic, t, d, pill, ok)
+            st.write("")
+    with cols[2]:
+        card("🧭", "How to use", "Pick a module in the sidebar. Each page runs on its own with sample-ready defaults.", "Tip")
+
+    st.subheader("Technology")
+    st.caption("Streamlit · FastAPI · scikit-learn · XGBoost · PyTorch (ResNet-18) · Ultralytics (YOLOv8) · Google Gemini · TF-IDF retrieval")
 
 
 # ------------------------------------------------------------------ Module 1
@@ -111,7 +204,7 @@ def page_autoreply():
             post_id = c2.text_input("post_id", value="post-1")
             author = c3.text_input("author")
             content = st.text_area("content", height=120)
-            go = st.form_submit_button("Send to webhook")
+            go = st.form_submit_button("Send to webhook", type="primary")
         if go:
             payload = dict(comment_id=comment_id, post_id=post_id, author=author, content=content)
             try:
@@ -140,6 +233,7 @@ def page_autoreply():
             if rows:
                 d = df(rows)[["comment_id", "post_id", "author", "content", "status", "reply_source", "ai_reply", "error"]]
                 st.dataframe(d, width="stretch", hide_index=True)
+                csv_button("⬇️ Export comments (CSV)", d, "comments.csv", "dl_comments")
                 c = d["status"].value_counts()
                 cols = st.columns(4)
                 for col, s in zip(cols, autoreply.STATUSES):
@@ -164,7 +258,7 @@ def page_autoreply():
                 lang = st.selectbox("Reply language", autoreply.LANGUAGES, index=autoreply.LANGUAGES.index(cur["language"]))
                 max_chars = st.number_input("Max characters", 50, 2000, int(cur["max_chars"]), step=50)
                 sig = st.text_input("Signature (optional)", value=cur["signature"])
-                if st.form_submit_button("Save settings"):
+                if st.form_submit_button("Save settings", type="primary"):
                     new = dict(auto_reply_enabled=enabled, tone=tone, language=lang, max_chars=int(max_chars), signature=sig)
                     call("PUT", "/settings", lambda: autoreply.STORE.set_settings(new), json=new)
                     st.success("Settings saved.")
@@ -187,10 +281,13 @@ def _local_submit(payload):
 # ------------------------------------------------------------------ Module 2
 def plot_metrics(metrics_df: pd.DataFrame):
     fig, ax = plt.subplots(figsize=(11, 5.5), constrained_layout=True)
+    palette = ["#2F5BEA", "#10B981", "#F59E0B", "#8B5CF6"]
     n, width = len(metrics_df.columns), 0.8 / len(metrics_df.columns)
     xs = range(len(metrics_df))
     for i, col in enumerate(metrics_df.columns):
-        ax.bar([x + i * width for x in xs], metrics_df[col], width, label=col)
+        ax.bar([x + i * width for x in xs], metrics_df[col], width, label=col, color=palette[i % 4])
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
     ax.set_xticks([x + width * (n - 1) / 2 for x in xs])
     ax.set_xticklabels(metrics_df.index, rotation=20, ha="right")
     ax.set_ylim(0, 1.05)
@@ -206,14 +303,18 @@ def page_titanic():
     t_bench, t_eda, t_second = st.tabs(["Titanic benchmark", "Titanic EDA", "2nd dataset: MovieLens (pydata-book)"])
     with t_bench:
         st.markdown("Recall, F1-Score, AUROC and PRAUC for 6 models (stratified 80/20 split, preprocessing fit on train only).")
-        if st.button("Run Benchmark & Evaluate Models"):
+        if st.button("Run Benchmark & Evaluate Models", type="primary"):
             try:
                 with st.spinner("Training models..."):
                     res = call("GET", "/api/titanic/benchmark", benchmark.run_titanic_benchmark)
                 m = pd.DataFrame(res).T[benchmark.METRICS]
                 st.success("Benchmark completed.")
-                st.dataframe(m.style.highlight_max(axis=0, color="lightgreen").format("{:.4f}"), width="stretch")
+                best = st.columns(4)
+                for col, metric in zip(best, benchmark.METRICS):
+                    col.metric(f"Best {metric}", m[metric].idxmax(), f"{m[metric].max():.4f}")
+                st.dataframe(m.style.highlight_max(axis=0, color="#CDEFD9").format("{:.4f}"), width="stretch")
                 st.pyplot(plot_metrics(m), width="stretch")
+                csv_button("⬇️ Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
             except ApiError as e:
                 show_error(e)
     with t_eda:
@@ -231,7 +332,7 @@ def page_titanic():
             show_error(e)
     with t_second:
         st.markdown("MovieLens 1M from `wesm/pydata-book` (3rd-edition/datasets/movielens) — first load downloads ~24 MB.")
-        if st.button("Load & analyse MovieLens"):
+        if st.button("Load & analyse MovieLens", type="primary"):
             try:
                 with st.spinner("Loading dataset..."):
                     st.session_state["ml"] = call("GET", "/api/movielens/eda", benchmark.movielens_eda)
@@ -264,7 +365,7 @@ def page_classify():
         return
     left, right = st.columns(2)
     left.image(up[1], caption="Uploaded image", width="stretch")
-    if right.button("Classify Image"):
+    if right.button("Classify Image", type="primary"):
         try:
             with st.spinner("Classifying..."):
                 res = call("POST", "/api/classify", lambda: vision.classify_image(up[1]), files={"file": up})
@@ -285,7 +386,7 @@ def page_yolo():
     if not up:
         return
     conf = st.slider("Confidence threshold", 0.05, 0.95, 0.25, 0.05)
-    if st.button("Run Object Detection"):
+    if st.button("Run Object Detection", type="primary"):
         try:
             with st.spinner("Running YOLOv8..."):
                 res = call("POST", "/api/yolo", lambda: vision.detect_objects(up[1], conf), files={"file": up})
@@ -304,6 +405,7 @@ def page_yolo():
                 s1, s2 = st.columns([1, 2])
                 s1.subheader("Counts"); s1.dataframe(pd.Series(res["summary"], name="count").rename_axis("class").reset_index(), hide_index=True)
                 s2.subheader("Detections"); s2.dataframe(df(res["detections"]), hide_index=True, width="stretch")
+                csv_button("⬇️ Download detections (CSV)", df(res["detections"]), "detections.csv", "dl_det")
             else:
                 st.info("No objects detected at this threshold. Try lowering it.")
         except ApiError as e:
@@ -315,7 +417,7 @@ def page_rag():
     st.header("📚 RAG Document Q&A")
     doc = st.file_uploader("Upload reference document (TXT/PDF)", type=["txt", "pdf"])
     q = st.text_input("Ask a question about the document")
-    if st.button("Get AI Answer"):
+    if st.button("Get AI Answer", type="primary"):
         if not doc or not q.strip():
             st.warning("Please upload a document and enter a question.")
             return
@@ -326,6 +428,7 @@ def page_rag():
                            files={"file": (doc.name, data, doc.type or "text/plain")}, data={"question": q})
             (st.success if res["grounded"] else st.warning)("Answer" if res["grounded"] else "Not found in the document")
             st.write(res["answer"])
+            st.download_button("⬇️ Download answer (TXT)", f"Q: {q}\n\nA: {res['answer']}\n".encode("utf-8"), "answer.txt", key="dl_rag")
             st.caption(f"Mode: {res['mode']} · chunks searched: {res['n_chunks']}")
             if res["sources"]:
                 with st.expander(f"Retrieved context ({len(res['sources'])})"):
@@ -336,6 +439,11 @@ def page_rag():
             show_error(e)
 
 
-{"1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
+if module != OVERVIEW:
+    st.caption("AI & Data Analysis Integrated Web Service")
+{OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
  "3. ResNet-18 Image Classification": page_classify, "4. YOLOv8 Object Detection": page_yolo,
  "5. RAG Document Q&A": page_rag}[module]()
+
+st.markdown('<div class="app-footer">Big Data Term Project · Streamlit · FastAPI · scikit-learn · PyTorch · Gemini</div>',
+            unsafe_allow_html=True)

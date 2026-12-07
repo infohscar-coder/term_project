@@ -9,12 +9,12 @@ APP = os.path.join(os.path.dirname(__file__), "..", "frontend", "app.py")
 
 def run(module):
     at = AppTest.from_file(APP, default_timeout=180).run()
-    at.sidebar.selectbox[0].set_value(module).run()
+    at.sidebar.radio[0].set_value(module).run()
     return at
 
 
 def test_every_page_loads_without_exception():
-    for m in [s for s in AppTest.from_file(APP).run().sidebar.selectbox[0].options]:
+    for m in [s for s in AppTest.from_file(APP).run().sidebar.radio[0].options]:
         at = run(m)
         assert not at.exception, (m, at.exception)
 
