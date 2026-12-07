@@ -9,10 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make `core/` importable from frontend/
 
+import altair as alt
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import pandas as pd
 import requests
 import streamlit as st
@@ -79,6 +79,7 @@ ICONS = {  # original line icons (24x24, stroke = currentColor)
     "scan": '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
     "doc": '<path d="M6.5 3.5h7.2l4.3 4.3v12.7h-11.5z"/><path d="M13.5 3.5v4.5h4.5"/><circle cx="11.2" cy="14" r="2.6"/><path d="M13.2 16l2.6 2.6"/>',
     "rocket": '<path d="M14.5 4.5c3 0 5 2 5 5-2.8 3.2-5 4.6-8.2 4.9l-2.2-2.2c.3-3.2 1.7-5.4 4.9-7.7z"/><circle cx="14.6" cy="9.4" r="1.4"/><path d="M8.8 15.2L5 19M7.5 11.2l-3 .8M12.8 16.5l-.8 3"/>',
+    "bulb": '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2v.1h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
     "arrow": '<path d="M7 17L17 7M9 7h8v8"/>',
 }
 BADGES = [("#2F5BEA", "#5B8DEF"), ("#0EA5A4", "#34D399"), ("#7C3AED", "#A78BFA"), ("#E11D74", "#FB7185"),
@@ -160,6 +161,10 @@ a.tech:nth-child(3n+2){animation-delay:.07s;} a.tech:nth-child(3n){animation-del
 [data-testid="stProgress"] [role="progressbar"]>div{transition:width .9s cubic-bezier(.2,.8,.2,1);}
 [data-testid="stChatMessage"]{animation:fadeUp .35s ease-out both;}
 .stTabs [data-baseweb="tab"]{transition:color .2s;}
+.explain{display:flex;gap:10px;align-items:flex-start;background:rgba(47,91,234,.07);border-left:3px solid var(--brand);
+  border-radius:8px;padding:10px 14px;margin:.3rem 0 1rem 0;font-size:.88rem;line-height:1.5;color:var(--ink);animation:fadeUp .35s ease-out both;}
+.explain svg{flex:0 0 18px;color:var(--brand);margin-top:2px;}
+[data-testid="stVegaLiteChart"]{animation:fadeUp .6s ease-out both;}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
 """
@@ -180,7 +185,9 @@ input,textarea,[data-baseweb="select"]>div,[data-baseweb="input"],[data-baseweb=
 [data-testid="stDataFrame"]{filter:invert(.92) hue-rotate(180deg);}
 [data-testid="stAlert"],[data-testid="stAlertContainer"]{background:#1B2B4A!important;color:#DCE6FA!important;}
 [data-testid="stAlert"] *{color:#DCE6FA!important;}
-[data-testid="stVegaLiteChart"],[data-testid="stImage"] img.chart{filter:invert(.92) hue-rotate(180deg);}
+[data-testid="stImage"] img.chart{filter:invert(.92) hue-rotate(180deg);}
+.explain{background:rgba(91,141,239,.13);}
+.explain,.explain b{color:#DCE6FA;}
 /* radios and checkboxes: dark discs instead of white ones */
 [data-baseweb="radio"]>div:first-child{background:#1B263B!important;border-color:#4A5A78!important;}
 [data-baseweb="radio"] input:checked+div,[data-baseweb="radio"]>div:first-child:has(+input:checked){border-color:#2F5BEA!important;}
@@ -220,13 +227,75 @@ input,textarea,[data-baseweb="select"]>div,[data-baseweb="input"],[data-baseweb=
 [data-testid="stElementToolbarButtonContainer"]{background:#1B263B!important;}
 [data-testid="stElementToolbarButtonContainer"] *{color:#C9D3E3!important;fill:#C9D3E3!important;}
 [data-testid="stTooltipIcon"] svg,[data-testid="stTooltipHoverTarget"] svg{color:#9AA6B8!important;fill:#9AA6B8!important;}
-[data-testid="stSlider"] [data-testid="stTickBar"] *{color:#9AA6B8;}
 [data-testid="stCameraInput"]>div{background:#172033;}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
 if st.session_state.get("dark"):
     st.markdown(DARK_CSS, unsafe_allow_html=True)
+
+DIAGONAL_CSS = """
+<style>
+:root{--brand:#6D5BEF;}
+[data-testid="stAppViewContainer"]{background-image:repeating-linear-gradient(135deg,rgba(109,91,239,.06) 0 2px,transparent 2px 24px)!important;}
+.hero{background:linear-gradient(120deg,#312E81 0%,#6D5BEF 55%,#FB7185 120%)!important;clip-path:polygon(0 0,100% 0,100% 80%,0 100%);
+  border-radius:0!important;padding:28px 36px 62px!important;margin-bottom:.2rem!important;}
+[data-testid="stSidebar"]{clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%);}
+.card,a.tech{clip-path:polygon(0 0,calc(100% - 26px) 0,100% 26px,100% 100%,0 100%);border-radius:4px!important;border-left:4px solid #6D5BEF!important;}
+[data-testid="stMetric"]{clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%);border-radius:0!important;padding:14px 30px!important;}
+.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%);border-radius:0!important;padding-left:22px;padding-right:22px;}
+.stButton>button[kind="primary"],[data-testid="stFormSubmitButton"]>button[kind="primary"]{background:linear-gradient(120deg,#6D5BEF,#FB7185)!important;border:none!important;}
+.stTabs [data-baseweb="tab"]{clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);}
+.stTabs [aria-selected="true"]{background:rgba(109,91,239,.12);}
+.stTabs [data-baseweb="tab-highlight"]{background:linear-gradient(90deg,#6D5BEF,#FB7185)!important;height:3px;}
+.sec h3::after{content:"";display:block;width:84px;height:6px;margin-top:6px;transform:skewX(-35deg);background:linear-gradient(90deg,#6D5BEF,#FB7185);}
+[data-testid="stForm"],[data-testid="stExpander"],[data-testid="stAlert"]{border-radius:4px!important;}
+.explain{border-radius:0 12px 0 12px;border-left-color:#FB7185;}
+</style>
+"""
+AURORA_LIGHT = """
+<style>
+@keyframes aurora{0%{background-position:0% 0%,100% 0%,50% 100%,0 0}100%{background-position:100% 30%,0% 40%,40% 70%,0 0}}
+[data-testid="stAppViewContainer"]{background:radial-gradient(60% 50% at 15% 10%,rgba(91,141,239,.30),transparent 70%),
+  radial-gradient(50% 45% at 85% 20%,rgba(167,139,250,.28),transparent 70%),radial-gradient(55% 50% at 60% 95%,rgba(45,212,191,.26),transparent 70%),#F6F8FC!important;
+  background-size:150% 150%,150% 150%,150% 150%,auto!important;animation:aurora 18s ease-in-out infinite alternate;}
+.card,a.tech,[data-testid="stMetric"],[data-testid="stForm"],[data-testid="stExpander"]{background:rgba(255,255,255,.58)!important;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.75)!important;box-shadow:0 8px 28px rgba(80,90,200,.10)!important;}
+[data-testid="stSidebar"],[data-testid="stSidebar"]>div{background:rgba(255,255,255,.55)!important;backdrop-filter:blur(16px);}
+</style>
+"""
+AURORA_COMMON = """
+<style>
+:root{--brand:#7C5CF0;}
+.hero{background:linear-gradient(120deg,#0EA5A4 0%,#6366F1 55%,#A855F7 100%)!important;background-size:200% 200%;
+  box-shadow:0 14px 34px rgba(99,102,241,.32)!important;}
+.stButton>button[kind="primary"],[data-testid="stFormSubmitButton"]>button[kind="primary"]{background:linear-gradient(120deg,#2DD4BF,#7C5CF0)!important;border:none!important;
+  box-shadow:0 6px 18px rgba(124,92,240,.35);}
+.stTabs [data-baseweb="tab-highlight"]{background:linear-gradient(90deg,#2DD4BF,#7C5CF0)!important;}
+.sec h3{background:linear-gradient(90deg,#0EA5A4,#7C5CF0);-webkit-background-clip:text;background-clip:text;color:transparent!important;display:inline-block;}
+.explain{border-left-color:#2DD4BF;}
+</style>
+"""
+AURORA_DARK = """
+<style>
+[data-testid="stAppViewContainer"]{background:radial-gradient(60% 50% at 15% 10%,rgba(45,212,191,.16),transparent 70%),
+  radial-gradient(50% 45% at 85% 20%,rgba(139,92,246,.22),transparent 70%),radial-gradient(55% 50% at 60% 95%,rgba(59,130,246,.18),transparent 70%),#0A0F1C!important;
+  background-size:150% 150%,150% 150%,150% 150%,auto!important;animation:aurora 18s ease-in-out infinite alternate;}
+.card,a.tech,[data-testid="stMetric"],[data-testid="stForm"],[data-testid="stExpander"]{background:rgba(23,32,51,.58)!important;
+  border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 8px 28px rgba(0,0,0,.35)!important;}
+[data-testid="stSidebar"],[data-testid="stSidebar"]>div{background:rgba(14,20,34,.62)!important;}
+</style>
+"""
+STYLES = ["Classic", "Diagonal", "Aurora"]
+st.session_state.setdefault("explain", True)
+_style, _dark = st.session_state.get("style", "Classic"), bool(st.session_state.get("dark"))
+if _style == "Diagonal":
+    st.markdown(DIAGONAL_CSS, unsafe_allow_html=True)
+elif _style == "Aurora":
+    st.markdown(AURORA_LIGHT, unsafe_allow_html=True)
+    if _dark:
+        st.markdown(AURORA_DARK, unsafe_allow_html=True)
+    st.markdown(AURORA_COMMON, unsafe_allow_html=True)
 
 
 def svg(name: str, size: int = 22) -> str:
@@ -241,6 +310,63 @@ def hero(title: str, subtitle: str):
 def section(title: str, subtitle: str = ""):
     sub = f"<p>{subtitle}</p>" if subtitle else ""
     st.markdown(f'<div class="sec"><h3>{title}</h3>{sub}</div>', unsafe_allow_html=True)
+
+
+def explain(text: str):
+    """Plain-language note; hidden when 'Show explanations' is switched off."""
+    if st.session_state.get("explain", True):
+        st.markdown(f'<div class="explain">{svg("bulb", 18)}<div>{text}</div></div>', unsafe_allow_html=True)
+
+
+_PALETTES = {"Classic": ("#7FA2F5", "#2F5BEA", ["#2F5BEA", "#10B981", "#F59E0B", "#8B5CF6"]),
+             "Diagonal": ("#FB7185", "#6D5BEF", ["#6D5BEF", "#FB7185", "#F59E0B", "#14B8A6"]),
+             "Aurora": ("#2DD4BF", "#7C5CF0", ["#2DD4BF", "#7C5CF0", "#60A5FA", "#F472B6"])}
+
+
+def _theme(chart: alt.Chart) -> alt.Chart:
+    dark = bool(st.session_state.get("dark"))
+    txt, grid = ("#E7ECF5", "#2B3548") if dark else ("#1B2430", "#E3E8F1")
+    return (chart.configure(background="transparent").configure_view(stroke=None)
+            .configure_axis(labelColor=txt, titleColor=txt, gridColor=grid, domainColor=grid, tickColor=grid, labelFontSize=12, labelLimit=240)
+            .configure_legend(labelColor=txt, titleColor=txt, orient="top", title=None))
+
+
+def nice_bar(series: pd.Series, *, fmt: str = ".2f", horizontal: bool = False, domain=None, height: int | None = None):
+    """Rounded gradient bars with value labels and tooltips (replaces the flat st.bar_chart)."""
+    top, bottom, _ = _PALETTES[st.session_state.get("style", "Classic")]
+    dark = bool(st.session_state.get("dark"))
+    d = pd.DataFrame({"label": series.index.astype(str), "value": series.values})
+    scale = alt.Scale(domain=domain, nice=True) if domain else alt.Scale(zero=True, nice=True)
+    tip = [alt.Tooltip("label:N", title="Item"), alt.Tooltip("value:Q", title="Value", format=fmt)]
+    lab_color = "#E7ECF5" if dark else "#1B2430"
+    if horizontal:
+        grad = alt.Gradient(gradient="linear", stops=[alt.GradientStop(color=top, offset=0), alt.GradientStop(color=bottom, offset=1)], x1=0, y1=1, x2=1, y2=1)
+        base = alt.Chart(d).encode(y=alt.Y("label:N", sort=alt.EncodingSortField("value", order="descending"), title=None),
+                                   x=alt.X("value:Q", title=None, scale=scale, axis=alt.Axis(format=fmt, grid=True)), tooltip=tip)
+        bars = base.mark_bar(cornerRadiusTopRight=8, cornerRadiusBottomRight=8, size=18, color=grad)
+        text = base.mark_text(align="left", dx=6, color=lab_color, fontSize=12).encode(text=alt.Text("value:Q", format=fmt))
+        h = height or max(160, 34 * len(d) + 30)
+    else:
+        grad = alt.Gradient(gradient="linear", stops=[alt.GradientStop(color=top, offset=0), alt.GradientStop(color=bottom, offset=1)], x1=1, y1=0, x2=1, y2=1)
+        base = alt.Chart(d).encode(x=alt.X("label:N", sort=None, title=None, axis=alt.Axis(labelAngle=0 if len(d) <= 6 else -35)),
+                                   y=alt.Y("value:Q", title=None, scale=scale, axis=alt.Axis(format=fmt, grid=True)), tooltip=tip)
+        bars = base.mark_bar(cornerRadiusTopLeft=9, cornerRadiusTopRight=9, color=grad)
+        text = base.mark_text(dy=-8, color=lab_color, fontSize=12).encode(text=alt.Text("value:Q", format=fmt))
+        h = height or 320
+    st.altair_chart(_theme((bars + text).properties(height=h)), width="stretch", theme=None)
+
+
+def nice_grouped(frame: pd.DataFrame, *, fmt: str = ".3f"):
+    """Grouped bars: one cluster per row (model), one bar per column (metric)."""
+    palette = _PALETTES[st.session_state.get("style", "Classic")][2]
+    long = frame.rename_axis("model").reset_index().melt("model", var_name="metric", value_name="score")
+    chart = alt.Chart(long).mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6).encode(
+        x=alt.X("model:N", sort=None, title=None, axis=alt.Axis(labelAngle=-20)),
+        xOffset=alt.XOffset("metric:N"),
+        y=alt.Y("score:Q", title=None, scale=alt.Scale(domain=[0, 1])),
+        color=alt.Color("metric:N", scale=alt.Scale(domain=list(frame.columns), range=palette[: len(frame.columns)] * 2)),
+        tooltip=["model:N", "metric:N", alt.Tooltip("score:Q", format=fmt)]).properties(height=360)
+    st.altair_chart(_theme(chart), width="stretch", theme=None)
 
 
 def card(icon: str, title: str, text: str, pill: str = "", ok: bool = True, tone: int = 0):
@@ -346,6 +472,8 @@ with st.sidebar:
     module = st.radio("Select AI Module", [OVERVIEW, *MODULES], key="nav")
     st.divider()
     st.toggle("Dark mode", key="dark", help="Switch the whole app between light and dark.")
+    st.toggle("Show explanations", key="explain", help="Short plain-language notes that explain what each module and result means.")
+    st.selectbox("Visual style", STYLES, key="style", help="Classic is clean and flat. Diagonal uses slanted shapes. Aurora uses soft moving colour and glass cards.")
     if BACKEND_URL and backend_online(BACKEND_URL):
         st.success("Backend: online")
     elif BACKEND_URL:
@@ -435,6 +563,7 @@ def _local_submit(payload):
 
 def page_autoreply():
     page_header("forum", "Gemini Auto-Reply Webhook")
+    explain('A blog comment arrives at the <b>webhook</b>. The service rejects duplicates, asks Gemini to write a friendly reply (or uses a built-in template when no key is set) and keeps every comment and its status in the queue.')
     t_submit, t_queue, t_settings, t_errors = st.tabs(["Submit comment", "Queue & history", "Settings", "Errors"])
 
     with t_submit:
@@ -518,30 +647,12 @@ def page_autoreply():
 
 
 # ------------------------------------------------------------------ Module 2
-def plot_metrics(metrics_df: pd.DataFrame):
-    fig, ax = plt.subplots(figsize=(11, 5.5), constrained_layout=True)
-    palette = ["#2F5BEA", "#10B981", "#F59E0B", "#8B5CF6"]
-    n, width = len(metrics_df.columns), 0.8 / len(metrics_df.columns)
-    xs = range(len(metrics_df))
-    for i, col in enumerate(metrics_df.columns):
-        ax.bar([x + i * width for x in xs], metrics_df[col], width, label=col, color=palette[i % 4])
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    ax.set_xticks([x + width * (n - 1) / 2 for x in xs])
-    ax.set_xticklabels(metrics_df.index, rotation=20, ha="right")
-    ax.set_ylim(0, 1.05)
-    ax.set_ylabel("Score")
-    ax.set_title("Titanic: model comparison")
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)  # outside the plot -> no overlap
-    return fig
-
-
 AGE_BINS = [0, 12, 18, 30, 50, 120]
 AGE_LABELS = ["Child (0-12)", "Teen (13-18)", "Young adult (19-30)", "Adult (31-50)", "Senior (51+)"]
 
 
 def tab_titanic_benchmark():
+    explain("Six different models learn from the same Titanic passengers and are tested on a hidden part of the data. The <b>test size</b> is how much is hidden; the <b>seed</b> fixes the random split so results can be repeated.")
     st.markdown("Pick the models and split settings, then run. Metrics: **Recall, F1-Score, AUROC, PRAUC** "
                 "(stratified split, preprocessing fit on the training part only).")
     c1, c2, c3 = st.columns([3, 1, 1])
@@ -572,7 +683,9 @@ def tab_titanic_benchmark():
         for col, metric in zip(best, shown):
             col.metric(f"Best {metric}", m[metric].idxmax(), f"{m[metric].max():.4f}")
         st.dataframe(m.style.highlight_max(axis=0, color="#CDEFD9").format("{:.4f}"), width="stretch")
-        st.pyplot(plot_metrics(m), width="stretch")
+        nice_grouped(m)
+        explain("<b>Recall</b>: of the people who really survived, how many the model found. <b>F1</b>: balance between catching survivors and avoiding false alarms. "
+                "<b>AUROC</b> and <b>PRAUC</b>: how well the model ranks survivors above non-survivors, whatever cut-off is used (closer to 1 is better). Green cells mark the best score per metric.")
         csv_button("Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
 
 
@@ -614,7 +727,8 @@ def tab_titanic_eda():
               "Average fare": gb["Fare"].mean()}[measure]
     chart = series.rename(measure).to_frame()
     chart.index = chart.index.astype(str)
-    st.bar_chart(chart, color="#2F5BEA")
+    nice_bar(chart[measure], fmt={"Survival rate": ".0%", "Passenger count": ",.0f"}.get(measure, ",.1f"), domain=[0, 1] if measure == "Survival rate" else None)
+    explain("Pick how to group the passengers and what to measure. For example, grouping by <b>Sex</b> and measuring <b>Survival rate</b> shows the share who survived in each group.")
 
     section("Browse the data")
     q = st.text_input("Search passenger name")
@@ -696,7 +810,8 @@ def tab_titanic_predict():
                     break
             if out:
                 t = pd.DataFrame(out)
-                st.bar_chart(t.set_index("model")["survival_probability"], color="#2F5BEA")
+                nice_bar(t.set_index("model")["survival_probability"], fmt=".0%", domain=[0, 1])
+                explain("Each bar is one model's estimate of your chance of survival. When the models disagree, the answer is uncertain. It is an estimate from 891 passengers, not a promise.")
                 st.dataframe(t, hide_index=True, width="stretch")
 
 
@@ -737,14 +852,14 @@ def tab_movielens():
     else:
         st.dataframe(f[["title", "genres", "year", "mean_rating", "n", "mean_male", "mean_female"]], width="stretch", hide_index=True)
         csv_button("Download this list (CSV)", f, "movielens_selection.csv", "dl_ml")
-        st.bar_chart(f.set_index("title")["mean_rating"], color="#2F5BEA")
+        nice_bar(f.set_index("title")["mean_rating"].head(25), fmt=".2f", horizontal=True, domain=[0, 5])
 
     section("Breakdowns")
     view = st.radio("Show", ["Rating distribution", "By age group", "By gender", "Genres"], horizontal=True)
     if view == "Rating distribution":
-        st.bar_chart(df(d["rating_dist"]).set_index("rating")["count"], color="#2F5BEA")
+        nice_bar(df(d["rating_dist"]).set_index("rating")["count"], fmt=",.0f")
     elif view == "By age group":
-        st.bar_chart(df(d["mean_by_age"]).set_index("age_group")["mean_rating"], color="#2F5BEA")
+        nice_bar(df(d["mean_by_age"]).set_index("age_group")["mean_rating"], fmt=".2f", domain=[0, 5])
     elif view == "By gender":
         st.dataframe(df(d["mean_by_gender"]), hide_index=True, width="stretch")
     else:
@@ -782,6 +897,7 @@ def _upload(label, key):
 
 def page_classify():
     page_header("image", "ResNet-18 Image Classification (Cat vs. Dog)")
+    explain('ResNet-18 is a neural network trained on ImageNet. The app reads its scores for the dog and cat classes and turns them into one cat-or-dog answer with a confidence percentage.')
     up = _upload("Upload an image (cat or dog)...", "cls")
     if not up:
         return
@@ -804,6 +920,7 @@ def page_classify():
 
 def page_yolo():
     page_header("frame_inspect", "YOLOv8 Object Detection")
+    explain('YOLOv8 looks at the whole image once and draws a box around every object it recognises. The <b>confidence threshold</b> hides boxes the model is less sure about.')
     up = _upload("Upload an image with objects...", "yolo")
     if not up:
         return
@@ -857,6 +974,7 @@ def _render_turn(t):
 
 def page_rag():
     page_header("menu_book", "RAG Document Q&A")
+    explain('<b>RAG</b> means retrieve, then answer: the app finds the passages of your document that best match the question and answers only from them. If the document does not contain the answer, it tells you.')
     doc = st.file_uploader("Upload reference document (TXT/PDF)", type=["txt", "pdf"])
     if doc and st.session_state.get("rag_doc") != doc.name:   # new document -> fresh conversation
         st.session_state["rag_doc"], st.session_state["rag_chat"] = doc.name, []
@@ -899,6 +1017,7 @@ def _rec_card(r, rank):
 
 def page_recommender():
     page_header("movie", "Movie Recommender")
+    explain('This uses <b>collaborative filtering</b>: people who rated the same movies like you also rated others, and those are suggested. Rate a few movies you know, then check the <b>How good is it?</b> tab for an honest test against simply recommending popular movies.')
     st.markdown("Item-based collaborative filtering on **MovieLens 1M** (`wesm/pydata-book`). Tell it which movies you know and how "
                 "you rated them; it finds movies that people with a similar taste rated alike. The first start downloads about 24 MB.")
     if st.button("Start the recommender", type="primary", icon=":material/play_arrow:") or "rec_cat" in st.session_state:
@@ -953,7 +1072,8 @@ def page_recommender():
                     with rc[i % 3]:
                         _rec_card(r, i + 1)
                 table = pd.DataFrame(res["recommendations"])
-                st.bar_chart(table.set_index("title")["match"], color="#2F5BEA")
+                nice_bar(table.set_index("title")["match"], fmt=".0f", horizontal=True)
+                explain("<b>Match</b> compares each suggestion with the best one (100). Higher means more people who liked your movies also rated it highly.")
                 csv_button("Download recommendations (CSV)", table, "recommendations.csv", "dl_rec")
     with t_eval:
         st.markdown("A fair test: for random real users, **hide one movie they liked** (rated 4-5), recommend from their other likes, "
@@ -974,13 +1094,14 @@ def page_recommender():
             m[0].metric("Recommender hit rate", f"{ev['hit_rate']:.1%}")
             m[1].metric("Popularity baseline", f"{ev['popularity_baseline_hit_rate']:.1%}")
             m[2].metric("Improvement", f"{ev['lift']}x")
-            st.bar_chart(pd.DataFrame({"hit rate": [ev["hit_rate"], ev["popularity_baseline_hit_rate"]]}, index=["Recommender", "Popular movies"]), color="#2F5BEA")
+            nice_bar(pd.Series([ev["hit_rate"], ev["popularity_baseline_hit_rate"]], index=["Recommender", "Popular movies"]), fmt=".1%")
             st.caption(ev["explanation"])
 
 
 # ------------------------------------------------------------------ Module 7
 def page_automl():
     page_header("model_training", "CSV AutoML Lab")
+    explain('The app reads your CSV, decides whether the target is a category (classification) or a number (regression), trains several models and ranks them on rows they did not see. It also shows which columns mattered most.')
     st.markdown("Upload **your own CSV** (up to 10 MB), choose the column to predict, and five models are trained and compared on a "
                 "hold-out split. The task (classification or regression) is detected automatically.")
     up = st.file_uploader("Upload a CSV file", type=["csv"], key="automl_up")
@@ -1040,11 +1161,12 @@ def page_automl():
     k3.metric("Test rows", f"{res['split']['test']:,}")
     section("Leaderboard")
     st.dataframe(board, hide_index=True, width="stretch")
-    st.bar_chart(board.dropna(subset=[pm]).set_index("model")[pm], color="#2F5BEA")
+    nice_bar(board.dropna(subset=[pm]).set_index("model")[pm], fmt=".3f")
+    explain("Every model is trained on the same rows and scored on rows it has never seen. The tallest bar is the best model for your data.")
     csv_button("Download leaderboard (CSV)", board, "automl_leaderboard.csv", "dl_automl")
     section("What mattered most", "Permutation importance on the test rows for the best model: how much the score drops when a column is shuffled.")
     imp = df(res["importance"])
-    st.bar_chart(imp.set_index("feature")["importance"], color="#2F5BEA")
+    nice_bar(imp.set_index("feature")["importance"], fmt=".3f", horizontal=True)
     if res["dropped_columns"]:
         with st.expander(f"Ignored columns ({len(res['dropped_columns'])})"):
             st.dataframe(df(res["dropped_columns"]), hide_index=True, width="stretch")

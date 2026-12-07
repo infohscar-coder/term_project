@@ -102,3 +102,18 @@ def test_logo_button_returns_to_overview():
     assert at.sidebar.radio[0].value == "2. Titanic ML Benchmark & EDA"
     at.button(key="brand_btn").click().run()
     assert not at.exception and at.sidebar.radio[0].value == "Overview"
+
+
+def test_style_and_explanation_switches():
+    from streamlit.testing.v1 import AppTest
+    from pathlib import Path
+    app = str(Path(__file__).resolve().parents[1] / "frontend" / "app.py")
+    at = AppTest.from_file(app, default_timeout=60).run()
+    assert not at.exception
+    assert at.session_state["explain"] is True
+    for style in ("Diagonal", "Aurora", "Classic"):
+        at.selectbox(key="style").set_value(style).run()
+        assert not at.exception, style
+    at.toggle(key="explain").set_value(False).run()
+    at.toggle(key="dark").set_value(True).run()
+    assert not at.exception
