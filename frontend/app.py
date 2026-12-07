@@ -18,7 +18,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from core import autoreply, automl, benchmark, rag, recommender, ticket, vision
+from core import autoreply, automl, benchmark, rag, recommender, summarizer, ticket, vision
 from core.config import get_secret
 from core.llm import llm_configured
 
@@ -166,6 +166,12 @@ a.tech:nth-child(3n+2){animation-delay:.07s;} a.tech:nth-child(3n){animation-del
   border-radius:8px;padding:10px 14px;margin:.3rem 0 1rem 0;font-size:.88rem;line-height:1.5;color:var(--ink);animation:fadeUp .35s ease-out both;}
 .explain svg{flex:0 0 18px;color:var(--brand);margin-top:2px;}
 [data-testid="stVegaLiteChart"]{animation:fadeUp .6s ease-out both;}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:.5rem 0 1.1rem 0;}
+.flow .fnode{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:8px 14px;font-size:.85rem;font-weight:600;color:var(--ink);}
+.flow .fnode small{display:block;font-weight:400;color:var(--muted);font-size:.72rem;}
+.flow .fnode.on{border-color:var(--brand);box-shadow:0 0 0 3px rgba(47,91,234,.13);}
+.flow .fnode.skip{opacity:.5;border-style:dashed;}
+.flow .farr{color:var(--muted);font-weight:700;}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
 """
@@ -481,6 +487,7 @@ MODULES = [
     "5. RAG Document Q&A",
     "6. Movie Recommender",
     "7. CSV AutoML Lab",
+    "8. File Summarizer (n8n)",
 ]
 def go_to(target: str):
     st.session_state["nav"] = target
@@ -565,6 +572,7 @@ def page_overview():
         ("doc", "RAG Document Q&A", "Upload a TXT/PDF and get answers grounded in the document, or a clear 'not found'.", "Ready", True),
         ("rocket", "Movie Recommender", "Rate movies you know and get personalised picks from 1M real MovieLens ratings, with an offline accuracy test.", "Ready", True),
         ("chart", "CSV AutoML Lab", "Upload any CSV, choose a target, and let five models compete. See the leaderboard and what mattered.", "Ready", True),
+        ("bulb", "File Summarizer (n8n)", "Upload a CSV, JSON or TXT file and get a written summary. The same pipeline is available as an n8n workflow.", "Ready", True),
     ]
     cols = st.columns(3)
     for i, (ic, t, d, pill, ok) in enumerate(cards):
@@ -1236,9 +1244,137 @@ def page_automl():
             st.dataframe(df(res["dropped_columns"]), hide_index=True, width="stretch")
 
 
+# ------------------------------------------------------------------ Module 8
+SAMPLE_DIR = Path(__file__).resolve().parents[1] / "n8n"
+SAMPLE_FILES = [("Titanic CSV", "samples/titanic.csv"), ("Results JSON", "samples/automl-results.json"), ("Project notes TXT", "samples/project-notes.txt")]
+
+
+def _escape_md(text: str) -> str:
+    for ch in "\\*_#`$<>~":
+        text = text.replace(ch, "\\" + ch)
+    return text
+
+
+def _pipeline(res: dict | None = None):
+    """The n8n workflow as a diagram. After a run, the steps that were used are highlighted."""
+    def st_(used):
+        return "" if res is None else (" on" if used else " skip")
+    ml = bool(res and res.get("ml"))
+    gem = bool(res and res.get("written_by") == "Gemini")
+    steps = [("Upload form", "file + language", True), ("Profile data", "rows, columns, gaps, stats", True),
+             ("Train models?", "optional: AutoML engine", ml), ("Use Gemini?", "optional: natural wording", gem),
+             ("Pick summary", "Gemini or built-in", True), ("Show result", "summary + downloads", True)]
+    html = '<div class="flow">' + '<span class="farr">&rarr;</span>'.join(
+        f'<div class="fnode{st_(u)}">{n}<small>{d}</small></div>' for n, d, u in steps) + "</div>"
+    st.markdown(html, unsafe_allow_html=True)
+
+
+def page_summarizer():
+    page_header("insights", "File Summarizer (n8n workflow)")
+    explain("Drop in a <b>CSV, JSON or TXT</b> file and get a short written summary: size, empty cells, duplicates and the most notable values. "
+            "For tables you can also train models on one column. The steps are the same as in the n8n workflow shown at the bottom of this page.")
+    up = st.file_uploader("Upload a CSV, JSON or TXT file (up to 10 MB)", type=["csv", "json", "txt"], key="sum_up")
+    sc = st.columns([1, 1, 1, 2])
+    for i, (label, rel) in enumerate(SAMPLE_FILES):
+        if sc[i].button(f"Try: {label}", key=f"sum_s{i}", icon=":material/description:"):
+            try:
+                st.session_state["sum_sample"] = (Path(rel).name, (SAMPLE_DIR / rel).read_bytes())
+            except OSError:
+                st.warning("The sample files are not available in this deployment.")
+    if up:
+        name, data = up.name, up.getvalue()
+    elif "sum_sample" in st.session_state:
+        name, data = st.session_state["sum_sample"]
+    else:
+        st.info("Upload a file or try one of the samples. Nothing is analysed until you press Summarize.")
+        _summarizer_about(None)
+        return
+    if len(data) > 10 * 1024 * 1024:
+        st.error("File is too large (max 10 MB).")
+        return
+    lang = st.radio("Summary language", ["English", "한국어"], horizontal=True, key="sum_lang")
+    key = (name, len(data), lang)
+
+    def run(target: str = ""):
+        try:
+            with st.spinner("Reading the file..." if not target else "Training models..."):
+                st.session_state["sum_res"] = call("POST", "/api/summarize",
+                                                   lambda: summarizer.summarize_file(data, name, lang, target or None),
+                                                   files={"file": (name, data)}, data={"language": lang, "target": target})
+            st.session_state["sum_key"] = key
+        except ApiError as e:
+            st.session_state.pop("sum_res", None)
+            show_error(e)
+
+    if st.button("Summarize", type="primary", icon=":material/summarize:"):
+        run()
+    res = st.session_state.get("sum_res") if st.session_state.get("sum_key") == key else None
+    if res:
+        with st.container(border=True):
+            st.markdown("\n\n".join(_escape_md(x) for x in res["summary"].split("\n") if x.strip()))
+        st.caption(f"Written by: {res['written_by']}")
+        p = res["profile"]
+        if res["kind"] == "txt":
+            m = st.columns(4)
+            m[0].metric("Words", f"{p['words']:,}"); m[1].metric("Lines", f"{p['lines']:,}")
+            m[2].metric("Sentences", f"{p['sentences']:,}"); m[3].metric("Characters", f"{p['characters']:,}")
+            if p["top_words"]:
+                section("Most frequent words")
+                nice_bar(pd.Series({w["word"]: w["count"] for w in p["top_words"]}), fmt=",.0f", horizontal=True)
+        else:
+            m = st.columns(4)
+            m[0].metric("Rows", f"{p['rows']:,}"); m[1].metric("Columns", len(p["columns"]))
+            m[2].metric("Empty cells", f"{p['empty_cells']:,}"); m[3].metric("Duplicate rows", f"{p['duplicate_rows']:,}")
+            section("Column overview")
+            rows = [{"column": c["column"], "type": c["type"], "empty": c["missing"], "unique": c["unique"],
+                     "min": c.get("min"), "median": c.get("median"), "mean": None if "mean" not in c else round(c["mean"], 3), "max": c.get("max"),
+                     "most common": ", ".join(f"{t['value']} ({t['count']})" for t in c.get("top", []))} for c in p["columns"]]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            if res.get("ml"):
+                section("Model comparison", f"Predicting “{res['ml']['target']}” with five models on a hold-out split.")
+                board = df(res["ml"]["leaderboard"])
+                pm = res["ml"]["primary_metric"]
+                nice_bar(board.dropna(subset=[pm]).set_index("model")[pm], fmt=".3f")
+            else:
+                section("Add model training", "Pick a column to predict and the five AutoML models will be trained and compared.")
+                t1, t2 = st.columns([2, 1])
+                target = t1.selectbox("Column to predict", ["(none)", *res["column_names"]], key="sum_target")
+                if t2.button("Train models on this column", icon=":material/rocket_launch:", disabled=target == "(none)"):
+                    run(target)
+                    st.rerun()
+        d1, d2, _ = st.columns([2, 2, 3])
+        with d1:
+            st.download_button("Download summary (TXT)", res["summary"].encode("utf-8"), "summary.txt", "text/plain", key="dl_sum_txt",
+                               icon=":material/download:")
+        with d2:
+            json_button("Download full result (JSON)", res, "summary_result.json", "dl_sum_json")
+    _summarizer_about(res)
+
+
+def _summarizer_about(res: dict | None):
+    section("How it is built", "Built on an n8n workflow")
+    explain("This module follows the structure of an <b>n8n</b> workflow: upload form &rarr; profile the data &rarr; optional model training "
+            "&rarr; optional Gemini wording &rarr; summary. The website runs the same steps in Python, so it works without n8n; "
+            "the workflow file lets anyone run the identical pipeline as an automation in their own n8n.")
+    _pipeline(res)
+    wf = SAMPLE_DIR / "summarize-data-file.json"
+    try:
+        st.download_button("Download the n8n workflow (JSON)", wf.read_bytes(), "summarize-data-file.json", "application/json",
+                           key="dl_n8n_wf", icon=":material/account_tree:")
+    except OSError:
+        st.caption("The workflow file is not part of this deployment.")
+    with st.expander("How to run the n8n workflow"):
+        st.markdown("1. Install and start n8n: `npm install -g n8n`, then `n8n start`.\n"
+                    "2. Open http://localhost:5678 → Workflows → **Import from file** → choose the downloaded JSON.\n"
+                    "3. Click **Publish**, open the **Upload form** node and copy its *Production URL*.\n"
+                    "4. Open that link, upload a CSV, JSON or TXT file and press **Summarize**.\n\n"
+                    "Optional form fields: a target column plus this project's backend URL (to train models) and a Gemini key (for natural wording).")
+
+
 {OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
  "3. ResNet-18 Image Classification": page_classify, "4. YOLOv8 Object Detection": page_yolo,
- "5. RAG Document Q&A": page_rag, "6. Movie Recommender": page_recommender, "7. CSV AutoML Lab": page_automl}[module]()
+ "5. RAG Document Q&A": page_rag, "6. Movie Recommender": page_recommender, "7. CSV AutoML Lab": page_automl,
+ "8. File Summarizer (n8n)": page_summarizer}[module]()
 
 st.markdown('<div class="app-footer">Big Data Term Project · Streamlit · FastAPI · scikit-learn · PyTorch · Gemini</div>',
             unsafe_allow_html=True)

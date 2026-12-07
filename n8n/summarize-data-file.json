@@ -1,0 +1,355 @@
+{
+  "id": "summ1",
+  "name": "Summarize a CSV or JSON file",
+  "nodes": [
+    {
+      "id": "s0",
+      "name": "Upload form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "formTitle": "Summarize my data file",
+        "formDescription": "Upload a CSV or JSON file and get a short written summary. Optional: give a target column and your project's backend URL to also train models, and a Gemini key for a more natural summary.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "File",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".csv,.json,.txt",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Language",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "English"
+                  },
+                  {
+                    "option": "한국어"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Target column (optional)",
+              "fieldType": "text",
+              "placeholder": "e.g. Survived  (trains models on this column)"
+            },
+            {
+              "fieldLabel": "Project backend URL (optional)",
+              "fieldType": "text",
+              "placeholder": "e.g. http://localhost:8000  (your FastAPI backend)"
+            },
+            {
+              "fieldLabel": "Gemini API key (optional)",
+              "fieldType": "password",
+              "placeholder": "only used for this run, never saved"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Summarize"
+        }
+      },
+      "webhookId": "summarize-data"
+    },
+    {
+      "id": "s1",
+      "name": "Profile data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Reads the uploaded CSV or JSON, profiles it and writes a plain summary (English or Korean).\nconst form = $input.first().json;\nconst ko0 = (form['Language'] || '').startsWith('한');\nconst bad = (msg) => [{ json: { fileName: 'your file', rows: 0, columns: 0, profile: [], dupes: 0, totalMissing: 0, language: ko0 ? 'Korean' : 'English', rules: (ko0 ? '파일을 읽을 수 없습니다: ' : 'Could not read the file: ') + msg, runML: false, error: true } }];\nconst bin = $input.first().binary || {};\nconst key = Object.keys(bin)[0];\nif (!key) return bad('Please upload a CSV or JSON file.');\nconst buf = await this.helpers.getBinaryDataBuffer(0, key);\nif (buf.length > 10 * 1024 * 1024) return bad('File is too large (max 10 MB).');\nconst fileName = bin[key].fileName || 'upload';\nconst text = buf.toString('utf8').replace(/^﻿/, '');\nconst ko = (form['Language'] || '').startsWith('한');\n\n// ---------- parse ----------\nfunction parseCsv(t) {\n  const head = t.split(/\\r?\\n/, 1)[0];\n  const delim = [',', ';', '\\t', '|'].map(d => [d, head.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];\n  const out = []; let row = [], cell = '', q = false;\n  for (let i = 0; i < t.length; i++) {\n    const c = t[i];\n    if (q) { if (c === '\"') { if (t[i + 1] === '\"') { cell += '\"'; i++; } else q = false; } else cell += c; }\n    else if (c === '\"') q = true;\n    else if (c === delim) { row.push(cell); cell = ''; }\n    else if (c === '\\n' || c === '\\r') { if (c === '\\r' && t[i + 1] === '\\n') i++; row.push(cell); out.push(row); row = []; cell = ''; }\n    else cell += c;\n  }\n  if (cell !== '' || row.length) { row.push(cell); out.push(row); }\n  const rows = out.filter(r => r.length > 1 || (r[0] ?? '') !== '');\n  if (rows.length < 2) throw new Error('The CSV needs a header line and at least one data row.');\n  const cols = rows[0].map((c, i) => (c || '').trim() || `column_${i + 1}`);\n  return rows.slice(1).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i] ?? ''])));\n}\nfunction flat(o) { return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : v])); }\nfunction jsonRows(d) {\n  if (Array.isArray(d)) return d.map(x => (x !== null && typeof x === 'object' && !Array.isArray(x)) ? flat(x) : { value: x });\n  if (d && typeof d === 'object') {\n    const arr = Object.entries(d).find(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object');\n    if (arr) return jsonRows(arr[1]);\n    const vals = Object.values(d);\n    if (vals.length && vals.every(v => v && typeof v === 'object' && !Array.isArray(v)))\n      return Object.entries(d).map(([k, v]) => ({ name: k, ...flat(v) }));\n    return [flat(d)];\n  }\n  return [{ value: d }];\n}\nconst isJson = /\\.json$/i.test(fileName) || /^[\\s]*[\\[{]/.test(text);\nlet rows;\ntry { rows = isJson ? jsonRows(JSON.parse(text)) : parseCsv(text); }\ncatch (e) { return bad(`${fileName} is not valid ${isJson ? 'JSON' : 'CSV'} (${e.message}).`); }\nif (!rows.length) return bad('The file has no rows.');\nconst cols = [...new Set(rows.flatMap(r => Object.keys(r)))];\n\n// ---------- profile ----------\nconst miss = v => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');\nconst fmt = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en-US') : String(Math.round(x * 100) / 100);\nconst profile = cols.map(c => {\n  const vals = rows.map(r => r[c]); const have = vals.filter(v => !miss(v));\n  const nums = have.map(v => typeof v === 'number' ? v : Number(String(v).trim())).filter(Number.isFinite);\n  const numeric = have.length > 0 && nums.length >= 0.9 * have.length && typeof have[0] !== 'boolean';\n  const p = { column: c, missing: vals.length - have.length, unique: new Set(have.map(String)).size };\n  if (numeric && nums.length) {\n    const s = [...nums].sort((a, b) => a - b);\n    p.type = 'number'; p.min = s[0]; p.max = s[s.length - 1]; p.mean = nums.reduce((a, b) => a + b, 0) / nums.length;\n    p.median = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;\n  } else {\n    p.type = 'text'; const cnt = {}; have.forEach(v => { const k = String(v); cnt[k] = (cnt[k] || 0) + 1; });\n    p.top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => ({ value: v.slice(0, 40), count: n }));\n  }\n  return p;\n});\nconst totalMissing = profile.reduce((a, p) => a + p.missing, 0);\nconst seen = new Set(); let dupes = 0;\nrows.forEach(r => { const k = JSON.stringify(cols.map(c => r[c])); if (seen.has(k)) dupes++; else seen.add(k); });\nconst numCols = profile.filter(p => p.type === 'number'), txtCols = profile.filter(p => p.type === 'text');\nconst gappy = profile.filter(p => p.missing > 0).sort((a, b) => b.missing - a.missing).slice(0, 3);\nconst constant = profile.filter(p => p.unique <= 1 && p.missing < rows.length).map(p => p.column);\n\n// ---------- rule-based summary ----------\nconst L = [];\nif (ko) {\n  L.push(`${fileName}: ${rows.length.toLocaleString()}행, ${cols.length}개 열 (숫자 ${numCols.length}, 텍스트 ${txtCols.length}).`);\n  L.push(totalMissing ? `비어 있는 칸이 총 ${totalMissing.toLocaleString()}개입니다. 가장 많은 열: ${gappy.map(p => `${p.column} (${p.missing})`).join(', ')}.` : '비어 있는 칸이 없습니다.');\n  if (dupes) L.push(`완전히 같은 행이 ${dupes}개 있습니다.`);\n  if (constant.length) L.push(`값이 하나뿐인 열: ${constant.join(', ')}.`);\n  numCols.slice(0, 4).forEach(p => L.push(`${p.column}: 최소 ${fmt(p.min)}, 중앙값 ${fmt(p.median)}, 평균 ${fmt(p.mean)}, 최대 ${fmt(p.max)}.`));\n  txtCols.filter(p => p.top && p.unique <= 20).slice(0, 3).forEach(p => L.push(`${p.column}: 가장 흔한 값은 ${p.top.map(t => `${t.value} (${t.count})`).join(', ')}.`));\n} else {\n  L.push(`${fileName}: ${rows.length.toLocaleString()} rows and ${cols.length} columns (${numCols.length} numeric, ${txtCols.length} text).`);\n  L.push(totalMissing ? `${totalMissing.toLocaleString()} cells are empty. Most gaps: ${gappy.map(p => `${p.column} (${p.missing})`).join(', ')}.` : 'There are no empty cells.');\n  if (dupes) L.push(`${dupes} rows are exact duplicates.`);\n  if (constant.length) L.push(`Columns with a single value: ${constant.join(', ')}.`);\n  numCols.slice(0, 4).forEach(p => L.push(`${p.column}: min ${fmt(p.min)}, median ${fmt(p.median)}, mean ${fmt(p.mean)}, max ${fmt(p.max)}.`));\n  txtCols.filter(p => p.top && p.unique <= 20).slice(0, 3).forEach(p => L.push(`${p.column}: most common values are ${p.top.map(t => `${t.value} (${t.count})`).join(', ')}.`));\n}\n\n// ---------- optional: hand the data to the project's AutoML API ----------\nconst backend = String(form['Project backend URL (optional)'] || '').trim().replace(/\\/+$/, '');\nconst target = String(form['Target column (optional)'] || '').trim();\nconst q = v => { const s = v === null || v === undefined ? '' : String(v); return /[\",\\n\\r]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s; };\nconst csv = [cols.map(q).join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\\n');\nconst csvBin = await this.helpers.prepareBinaryData(Buffer.from(csv, 'utf8'), 'data.csv', 'text/csv');\nif (target && !cols.includes(target)) L.push(ko ? `※ \"${target}\" 열을 찾지 못해 모델 학습은 건너뛰었습니다. 열 이름: ${cols.slice(0, 12).join(', ')}` : `Note: column \"${target}\" was not found, so model training was skipped. Columns: ${cols.slice(0, 12).join(', ')}`);\n\nreturn [{\n  json: { fileName, rows: rows.length, columns: cols.length, profile, dupes, totalMissing, language: ko ? 'Korean' : 'English',\n          rules: L.join('\\n'), runML: Boolean(backend && target && cols.includes(target)), backend, target, binaryKey: 'csv' },\n  binary: { csv: csvBin },\n}];\n"
+      }
+    },
+    {
+      "id": "s2",
+      "name": "Train models?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.runML }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "s3",
+      "name": "AutoML API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backend }}/api/automl/run",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "={{ $json.binaryKey }}"
+            },
+            {
+              "name": "target",
+              "value": "={{ $json.target }}"
+            },
+            {
+              "name": "test_size",
+              "value": "0.2"
+            },
+            {
+              "name": "seed",
+              "value": "42"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "s4",
+      "name": "Build summary input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Combines the file profile with the AutoML result (if it ran) and prepares the Gemini prompt + the built-in summary.\nconst p = $('Profile data').first().json;\nconst input = $input.first().json;\nconst ko = p.language === 'Korean';\nlet ml = null, mlNote = '';\nif (p.runML) {\n  if (input && Array.isArray(input.leaderboard)) ml = input;\n  else {\n    const e = input && (input.detail || input.message || (input.error && (input.error.message || input.error.description || JSON.stringify(input.error))));\n    const why = (typeof e === 'string' ? e : JSON.stringify(e || '')).slice(0, 140) || (ko ? '응답 없음' : 'no response');\n    mlNote = ko ? `※ 프로젝트 AutoML API 호출에 실패했습니다 (${why}). 백엔드가 켜져 있고 주소가 맞는지 확인하세요.`\n                : `Note: the project's AutoML API call failed (${why}). Check that the backend is running and the URL is right.`;\n  }\n}\nlet mlText = '';\nlet mlFacts = null;\nif (ml) {\n  const pm = ml.primary_metric;\n  const best = ml.leaderboard.find(r => r.model === ml.best_model) || ml.leaderboard[0];\n  const top = (ml.importance || []).slice(0, 3).map(i => i.feature);\n  mlFacts = { target: ml.target, task: ml.task, best_model: ml.best_model, metric: pm, score: best ? best[pm] : null, top_features: top,\n              test_rows: ml.split && ml.split.test, models: ml.leaderboard.map(r => ({ model: r.model, [pm]: r[pm] })) };\n  mlText = ko\n    ? `모델 학습 결과(대상 열: ${ml.target}): 가장 좋은 모델은 ${ml.best_model}, ${pm} = ${best ? Number(best[pm]).toFixed(3) : '?'}. 가장 영향이 큰 열: ${top.join(', ')}.`\n    : `Model training (target: ${ml.target}): the best model is ${ml.best_model} with ${pm} = ${best ? Number(best[pm]).toFixed(3) : '?'}. Most influential columns: ${top.join(', ')}.`;\n}\nconst fallback = [p.rules, mlText, mlNote].filter(Boolean).join('\\n');\nconst compact = { file: p.fileName, rows: p.rows, columns: p.profile.slice(0, 40), duplicate_rows: p.dupes, empty_cells: p.totalMissing, model_training: mlFacts };\nconst prompt = `You are a data analyst. Write a short, plain-language summary (5 to 8 sentences, no bullet points, no markdown) of the dataset described by these facts. ` +\n  `Mention its size, data quality problems (empty cells, duplicates, constant columns), the most notable columns, and the model results if present. ` +\n  `Use only the facts given; do not invent numbers or causes. Write in ${p.language}.\\n\\nFACTS (JSON):\\n${JSON.stringify(compact).slice(0, 14000)}`;\nconst form = $('Upload form').first().json;\nconst useGemini = !p.error && String(form['Gemini API key (optional)'] || '').trim().length > 0;\nreturn [{ json: { prompt, fallback, useGemini, fileName: p.fileName } }];\n"
+      }
+    },
+    {
+      "id": "s5",
+      "name": "Use Gemini?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.useGemini }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "s6",
+      "name": "Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1440,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $('Upload form').first().json['Gemini API key (optional)'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }] }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "s7",
+      "name": "Pick summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Uses Gemini's text when it answered, otherwise the built-in summary, and formats it for the result page.\nconst f = $('Build summary input').first().json;\nconst g = $input.first().json || {};\nlet text = g.candidates && g.candidates[0] && g.candidates[0].content && g.candidates[0].content.parts && g.candidates[0].content.parts[0] && g.candidates[0].content.parts[0].text;\nlet source = 'Gemini';\nif (!text) {\n  text = f.fallback;\n  const raw = String((g.error && g.error.message) || g.message || 'no response');\n  const why = ((raw.match(/message\\\\?\":\\s*\\\\?\"([^\"\\\\]+)/) || [])[1] || raw).slice(0, 120);\n  source = f.useGemini ? `built-in summary (Gemini did not answer: ${why})` : 'built-in summary (no Gemini key given)';\n}\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst html = esc(text.trim()).replace(/\\n/g, '<br>');\nreturn [{ json: { title: `Summary of ${f.fileName}`, message: `<p>${html}</p><p><small>Written by: ${esc(source)}</small></p>`, summary: text.trim(), source } }];\n"
+      }
+    },
+    {
+      "id": "s8",
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "={{ $json.title }}",
+        "completionMessage": "={{ $json.message }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "s9",
+      "name": "How to use",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        20
+      ],
+      "parameters": {
+        "content": "## Summarize a CSV / JSON file\n1. **Activate** this workflow (top right), then open the **Upload form** node and copy its *Production URL*.\n2. Open that link, drop in a file and press **Summarize**.\n\n**Optional fields**\n- *Target column* + *Project backend URL*: sends the file to your project's `/api/automl/run` and adds the model results.\n- *Gemini API key*: asks Gemini to write the summary. Without it you get the built-in summary.\n\nTo just try it, use **Execute workflow** and the *Test URL* instead of activating.",
+        "height": 260,
+        "width": 520
+      }
+    }
+  ],
+  "connections": {
+    "Upload form": {
+      "main": [
+        [
+          {
+            "node": "Profile data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Profile data": {
+      "main": [
+        [
+          {
+            "node": "Train models?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Train models?": {
+      "main": [
+        [
+          {
+            "node": "AutoML API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build summary input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AutoML API": {
+      "main": [
+        [
+          {
+            "node": "Build summary input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build summary input": {
+      "main": [
+        [
+          {
+            "node": "Use Gemini?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Gemini?": {
+      "main": [
+        [
+          {
+            "node": "Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pick summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "main": [
+        [
+          {
+            "node": "Pick summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick summary": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -2,7 +2,7 @@
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 
 from backend.schemas import CommentSchema, PredictSchema, RecommendSchema, SettingsSchema
-from core import autoreply, automl, benchmark, rag, recommender, vision
+from core import autoreply, automl, benchmark, rag, recommender, summarizer, vision
 from core.llm import llm_configured
 
 app = FastAPI(title="AI Model Management Term Project API")
@@ -177,3 +177,10 @@ async def automl_profile(file: UploadFile = File(...)):
 async def automl_run(file: UploadFile = File(...), target: str = Form(...), test_size: float = Form(0.2), seed: int = Form(42)):
     data = await _read_upload(file)
     return _run(lambda: automl.run_automl(automl.read_csv(data), target, test_size, seed))
+
+
+# ---------------------------------------------------------------- Module 8: file summarizer (n8n workflow logic)
+@app.post("/api/summarize")
+async def summarize(file: UploadFile = File(...), language: str = Form("English"), target: str = Form("")):
+    data = await _read_upload(file)
+    return _run(lambda: summarizer.summarize_file(data, file.filename or "file", language, target.strip() or None))

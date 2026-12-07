@@ -1,0 +1,322 @@
+{
+  "name": "Rank saved JSON results",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Click to run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "folder",
+              "value": "C:/Users/Administrator/Desktop/학교/PROJECT-학교/term_project_repo/demo_results",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Read benchmark JSON",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "fileSelector": "={{ $('Settings').first().json.folder }}/titanic_benchmark.json",
+        "options": {}
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Parse benchmark JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        680,
+        160
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Rank models (benchmark)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        160
+      ],
+      "parameters": {
+        "jsCode": "// One row per model, best F1 first. Works on titanic_benchmark.json\nconst first = $input.first().json;\nconst d = first.data ?? first;  // the parsed file sits under \"data\"\nconst rows = Object.entries(d.results).map(([model, m]) => ({ model, ...m }));\nconst key = 'F1-Score' in rows[0] ? 'F1-Score' : Object.keys(rows[0]).find(k => k !== 'model');\nrows.sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0));\nreturn rows.map((r, i) => ({ json: { rank: i + 1, ...r, best: i === 0 ? 'YES' : '' } }));"
+      }
+    },
+    {
+      "id": "n5",
+      "name": "To CSV (benchmark)",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        160
+      ],
+      "parameters": {
+        "operation": "csv",
+        "options": {
+          "fileName": "ranked_benchmark.csv"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Save ranked_benchmark.csv",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        160
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Settings').first().json.folder }}/ranked_benchmark.csv",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Read AutoML JSON",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        460,
+        440
+      ],
+      "parameters": {
+        "fileSelector": "={{ $('Settings').first().json.folder }}/automl_titanic.json",
+        "options": {}
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Parse AutoML JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        680,
+        440
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Rank models (AutoML)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        440
+      ],
+      "parameters": {
+        "jsCode": "// One row per model, best primary metric first. Works on automl_titanic.json\nconst first = $input.first().json;\nconst r = (first.data ?? first).result;  // the parsed file sits under \"data\"\nconst pm = r.primary_metric;\nconst rows = r.leaderboard.slice().sort((a, b) => (b[pm] ?? -1) - (a[pm] ?? -1));\nreturn rows.map((row, i) => ({ json: { rank: i + 1, ...row, best: row.model === r.best_model ? 'YES' : '' } }));"
+      }
+    },
+    {
+      "id": "n10",
+      "name": "To CSV (AutoML)",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        440
+      ],
+      "parameters": {
+        "operation": "csv",
+        "options": {
+          "fileName": "ranked_automl.csv"
+        }
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Save ranked_automl.csv",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        440
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Settings').first().json.folder }}/ranked_automl.csv",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "n12",
+      "name": "How to use",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        20
+      ],
+      "parameters": {
+        "content": "## Ranks the saved demo results\n1. Open **Settings** and set `folder` to your demo_results folder (use / slashes).\n2. Click **Execute workflow**.\n3. Two files appear in that folder: `ranked_benchmark.csv` and `ranked_automl.csv`.\n\nTo use another JSON file, change the file name in a **Read** node and adjust its **Rank** code.",
+        "height": 200,
+        "width": 420
+      }
+    }
+  ],
+  "connections": {
+    "Click to run": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read benchmark JSON",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read AutoML JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read benchmark JSON": {
+      "main": [
+        [
+          {
+            "node": "Parse benchmark JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse benchmark JSON": {
+      "main": [
+        [
+          {
+            "node": "Rank models (benchmark)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rank models (benchmark)": {
+      "main": [
+        [
+          {
+            "node": "To CSV (benchmark)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To CSV (benchmark)": {
+      "main": [
+        [
+          {
+            "node": "Save ranked_benchmark.csv",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AutoML JSON": {
+      "main": [
+        [
+          {
+            "node": "Parse AutoML JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AutoML JSON": {
+      "main": [
+        [
+          {
+            "node": "Rank models (AutoML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rank models (AutoML)": {
+      "main": [
+        [
+          {
+            "node": "To CSV (AutoML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To CSV (AutoML)": {
+      "main": [
+        [
+          {
+            "node": "Save ranked_automl.csv",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

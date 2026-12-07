@@ -1,0 +1,5 @@
+AI and Data Analysis Integrated Web Service - project notes
+
+This term project combines six AI modules in one web service: a Gemini auto-reply webhook, a Titanic machine learning benchmark, ResNet-18 image classification, YOLOv8 object detection, a RAG document question answering tool, a movie recommender and a CSV AutoML lab.
+The Streamlit app is the interface and the FastAPI backend exposes the same features as an API.
+n8n connects to that API so people can send a data file and get a written summary back.

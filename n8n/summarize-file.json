@@ -1,0 +1,239 @@
+{
+  "id": "summ2",
+  "name": "Summarize a CSV, JSON or TXT file",
+  "nodes": [
+    {
+      "id": "p0",
+      "name": "Click to run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "p1",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "file_path",
+              "value": "C:/Users/Administrator/Desktop/학교/PROJECT-학교/term_project_repo/data/titanic/train.csv",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "language",
+              "value": "English",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "gemini_key",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "p2",
+      "name": "Read file",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "fileSelector": "={{ $json.file_path }}",
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "p3",
+      "name": "Summarize file",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Reads the file named in \"Settings\" (CSV, JSON or TXT) and writes a plain summary (English or Korean).\nconst form = $('Settings').first().json;\nconst ko = String(form.language || '').toLowerCase().startsWith('k') || String(form.language || '').startsWith('한');\nconst bad = (msg) => [{ json: { file: String(form.file_path || ''), summary: (ko ? '파일을 읽을 수 없습니다: ' : 'Could not read the file: ') + msg,\n  source: 'error', fallback: '', prompt: '', useGemini: false } }];\nconst bin = $input.first().binary || {};\nconst key = Object.keys(bin)[0];\nif (!key) return bad('no file was read. Check file_path in the Settings node.');\nconst buf = await this.helpers.getBinaryDataBuffer(0, key);\nif (buf.length > 10 * 1024 * 1024) return bad('the file is larger than 10 MB.');\nconst fileName = bin[key].fileName || String(form.file_path).split(/[\\\\/]/).pop() || 'file';\nconst text = buf.toString('utf8').replace(/^\\uFEFF/, '');\nif (!text.trim()) return bad('the file is empty.');\n// ---------- parse ----------\nfunction parseCsv(t) {\n  const head = t.split(/\\r?\\n/, 1)[0];\n  const delim = [',', ';', '\\t', '|'].map(d => [d, head.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];\n  const out = []; let row = [], cell = '', q = false;\n  for (let i = 0; i < t.length; i++) {\n    const c = t[i];\n    if (q) { if (c === '\"') { if (t[i + 1] === '\"') { cell += '\"'; i++; } else q = false; } else cell += c; }\n    else if (c === '\"') q = true;\n    else if (c === delim) { row.push(cell); cell = ''; }\n    else if (c === '\\n' || c === '\\r') { if (c === '\\r' && t[i + 1] === '\\n') i++; row.push(cell); out.push(row); row = []; cell = ''; }\n    else cell += c;\n  }\n  if (cell !== '' || row.length) { row.push(cell); out.push(row); }\n  const rows = out.filter(r => r.length > 1 || (r[0] ?? '') !== '');\n  if (rows.length < 2) throw new Error('The CSV needs a header line and at least one data row.');\n  const cols = rows[0].map((c, i) => (c || '').trim() || `column_${i + 1}`);\n  return rows.slice(1).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i] ?? ''])));\n}\nfunction flat(o) { return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : v])); }\nfunction jsonRows(d) {\n  if (Array.isArray(d)) return d.map(x => (x !== null && typeof x === 'object' && !Array.isArray(x)) ? flat(x) : { value: x });\n  if (d && typeof d === 'object') {\n    const arr = Object.entries(d).find(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object');\n    if (arr) return jsonRows(arr[1]);\n    const vals = Object.values(d);\n    if (vals.length && vals.every(v => v && typeof v === 'object' && !Array.isArray(v)))\n      return Object.entries(d).map(([k, v]) => ({ name: k, ...flat(v) }));\n    return [flat(d)];\n  }\n  return [{ value: d }];\n}\n\n// ---------- plain text ----------\nfunction summarizeText() {\n  const lines = text.split(/\\r?\\n/); const nonEmpty = lines.filter(l => l.trim());\n  const words = (text.toLowerCase().match(/[\\p{L}\\p{N}'-]+/gu) || []);\n  const stop = new Set('the a an and or of to in on at is are was were be been it this that for with as by from not but if so we you i he she they them his her our your their my me do does did have has had will would can could should may might there here what which who when where how than then also just into out up down over more most some any all no yes'.split(' '));\n  const cnt = {}; words.filter(w => w.length > 2 && !stop.has(w)).forEach(w => { cnt[w] = (cnt[w] || 0) + 1; });\n  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 8);\n  const sentences = (text.match(/[^.!?。！？\\n]+[.!?。！？]+/g) || []).length || nonEmpty.length;\n  const longest = nonEmpty.reduce((a, l) => l.length > a.length ? l : a, '');\n  const first = nonEmpty[0].trim().slice(0, 120);\n  const facts = { file: fileName, characters: text.length, words: words.length, lines: nonEmpty.length, sentences, top_words: top.map(([w, n]) => ({ word: w, count: n })), first_line: first };\n  const L = ko ? [\n    `${fileName}: 글자 ${text.length.toLocaleString()}개, 단어 ${words.length.toLocaleString()}개, 줄 ${nonEmpty.length.toLocaleString()}개, 문장 약 ${sentences.toLocaleString()}개.`,\n    `첫 줄: \"${first}\"`, top.length ? `자주 나오는 단어: ${top.map(([w, n]) => `${w} (${n})`).join(', ')}.` : '',\n    `가장 긴 줄은 ${longest.length}자입니다.`] : [\n    `${fileName}: ${text.length.toLocaleString()} characters, ${words.length.toLocaleString()} words, ${nonEmpty.length.toLocaleString()} lines, about ${sentences.toLocaleString()} sentences.`,\n    `First line: \"${first}\"`, top.length ? `Most frequent words: ${top.map(([w, n]) => `${w} (${n})`).join(', ')}.` : '',\n    `The longest line is ${longest.length} characters.`];\n  return { facts, rules: L.filter(Boolean).join('\\n'), excerpt: text.slice(0, 3000) };\n}\n\nconst keyG = String(form.gemini_key || '').trim();\nconst language = ko ? 'Korean' : 'English';\nfunction finish(facts, rules, extra) {\n  const prompt = `You are a data analyst. Write a short, plain-language summary (4 to 8 sentences, no bullet points, no markdown) of the file described by these facts. ` +\n    `Mention its size, any data quality problems, and the most notable things. Use only the facts given; do not invent numbers or causes. Write in ${language}.\\n\\nFACTS (JSON):\\n${JSON.stringify(facts).slice(0, 14000)}` + (extra ? `\\n\\nTEXT EXCERPT:\\n${extra}` : '');\n  return [{ json: { file: fileName, summary: rules, source: 'built-in', fallback: rules, prompt, useGemini: keyG.length > 0 } }];\n}\nif (/\\.txt$/i.test(fileName) || (!/\\.(csv|json)$/i.test(fileName) && !/^[\\s]*[\\[{]/.test(text) && !/[,;\\t|].*\\n.*[,;\\t|]/.test(text.slice(0, 2000)))) {\n  const t = summarizeText(); return finish(t.facts, t.rules, t.excerpt);\n}\nconst isJson = /\\.json$/i.test(fileName) || /^[\\s]*[\\[{]/.test(text);\nlet rows;\ntry { rows = isJson ? jsonRows(JSON.parse(text)) : parseCsv(text); }\ncatch (e) { return bad(`${fileName} is not valid ${isJson ? 'JSON' : 'CSV'} (${e.message}).`); }\nif (!rows.length) return bad('the file has no rows.');\nconst cols = [...new Set(rows.flatMap(r => Object.keys(r)))];\n// ---------- profile ----------\nconst miss = v => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');\nconst fmt = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en-US') : String(Math.round(x * 100) / 100);\nconst profile = cols.map(c => {\n  const vals = rows.map(r => r[c]); const have = vals.filter(v => !miss(v));\n  const nums = have.map(v => typeof v === 'number' ? v : Number(String(v).trim())).filter(Number.isFinite);\n  const numeric = have.length > 0 && nums.length >= 0.9 * have.length && typeof have[0] !== 'boolean';\n  const p = { column: c, missing: vals.length - have.length, unique: new Set(have.map(String)).size };\n  if (numeric && nums.length) {\n    const s = [...nums].sort((a, b) => a - b);\n    p.type = 'number'; p.min = s[0]; p.max = s[s.length - 1]; p.mean = nums.reduce((a, b) => a + b, 0) / nums.length;\n    p.median = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;\n  } else {\n    p.type = 'text'; const cnt = {}; have.forEach(v => { const k = String(v); cnt[k] = (cnt[k] || 0) + 1; });\n    p.top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => ({ value: v.slice(0, 40), count: n }));\n  }\n  return p;\n});\nconst totalMissing = profile.reduce((a, p) => a + p.missing, 0);\nconst seen = new Set(); let dupes = 0;\nrows.forEach(r => { const k = JSON.stringify(cols.map(c => r[c])); if (seen.has(k)) dupes++; else seen.add(k); });\nconst numCols = profile.filter(p => p.type === 'number'), txtCols = profile.filter(p => p.type === 'text');\nconst gappy = profile.filter(p => p.missing > 0).sort((a, b) => b.missing - a.missing).slice(0, 3);\nconst constant = profile.filter(p => p.unique <= 1 && p.missing < rows.length).map(p => p.column);\n\n// ---------- rule-based summary ----------\nconst L = [];\nif (ko) {\n  L.push(`${fileName}: ${rows.length.toLocaleString()}행, ${cols.length}개 열 (숫자 ${numCols.length}, 텍스트 ${txtCols.length}).`);\n  L.push(totalMissing ? `비어 있는 칸이 총 ${totalMissing.toLocaleString()}개입니다. 가장 많은 열: ${gappy.map(p => `${p.column} (${p.missing})`).join(', ')}.` : '비어 있는 칸이 없습니다.');\n  if (dupes) L.push(`완전히 같은 행이 ${dupes}개 있습니다.`);\n  if (constant.length) L.push(`값이 하나뿐인 열: ${constant.join(', ')}.`);\n  numCols.slice(0, 4).forEach(p => L.push(`${p.column}: 최소 ${fmt(p.min)}, 중앙값 ${fmt(p.median)}, 평균 ${fmt(p.mean)}, 최대 ${fmt(p.max)}.`));\n  txtCols.filter(p => p.top && p.unique <= 20).slice(0, 3).forEach(p => L.push(`${p.column}: 가장 흔한 값은 ${p.top.map(t => `${t.value} (${t.count})`).join(', ')}.`));\n} else {\n  L.push(`${fileName}: ${rows.length.toLocaleString()} rows and ${cols.length} columns (${numCols.length} numeric, ${txtCols.length} text).`);\n  L.push(totalMissing ? `${totalMissing.toLocaleString()} cells are empty. Most gaps: ${gappy.map(p => `${p.column} (${p.missing})`).join(', ')}.` : 'There are no empty cells.');\n  if (dupes) L.push(`${dupes} rows are exact duplicates.`);\n  if (constant.length) L.push(`Columns with a single value: ${constant.join(', ')}.`);\n  numCols.slice(0, 4).forEach(p => L.push(`${p.column}: min ${fmt(p.min)}, median ${fmt(p.median)}, mean ${fmt(p.mean)}, max ${fmt(p.max)}.`));\n  txtCols.filter(p => p.top && p.unique <= 20).slice(0, 3).forEach(p => L.push(`${p.column}: most common values are ${p.top.map(t => `${t.value} (${t.count})`).join(', ')}.`));\n}\n\n\nreturn finish({ file: fileName, rows: rows.length, columns: profile.slice(0, 40), duplicate_rows: dupes, empty_cells: totalMissing }, L.join('\\n'), '');\n"
+      }
+    },
+    {
+      "id": "p4",
+      "name": "Use Gemini?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.useGemini }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p5",
+      "name": "Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $('Settings').first().json.gemini_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }] }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "p6",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Uses Gemini's text when it answered, otherwise the built-in summary.\nconst f = $('Summarize file').first().json;\nconst g = $input.first().json || {};\nlet text = g.candidates && g.candidates[0] && g.candidates[0].content && g.candidates[0].content.parts && g.candidates[0].content.parts[0] && g.candidates[0].content.parts[0].text;\nlet source = 'Gemini';\nif (!text) {\n  text = f.summary;\n  const raw = String((g.error && g.error.message) || g.message || '');\n  const why = ((raw.match(/message\\\\?\":\\s*\\\\?\"([^\"\\\\]+)/) || [])[1] || raw).slice(0, 120);\n  source = f.source === 'error' ? 'error' : (f.useGemini ? `built-in summary (Gemini did not answer: ${why || 'no response'})` : 'built-in summary (no Gemini key given)');\n}\nreturn [{ json: { file: f.file, summary: text.trim(), written_by: source } }];\n"
+      }
+    },
+    {
+      "id": "p7",
+      "name": "How to use",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        20
+      ],
+      "parameters": {
+        "content": "## Summarize a CSV, JSON or TXT file\n1. Open **Settings** and set `file_path` (use / slashes). Optionally set `language` (English or 한국어) and `gemini_key`.\n2. Click **Execute workflow**.\n3. Open the **Summary** node: the text is in `summary`.\n\nWithout a Gemini key you get the built-in summary. n8n may only read files inside the folder allowed by `N8N_RESTRICT_FILE_ACCESS_TO` (see the README).",
+        "height": 230,
+        "width": 520
+      }
+    }
+  ],
+  "connections": {
+    "Click to run": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read file": {
+      "main": [
+        [
+          {
+            "node": "Summarize file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize file": {
+      "main": [
+        [
+          {
+            "node": "Use Gemini?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Gemini?": {
+      "main": [
+        [
+          {
+            "node": "Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
