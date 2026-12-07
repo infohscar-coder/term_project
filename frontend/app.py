@@ -3,6 +3,7 @@ otherwise transparently runs the same engine in-process, so Streamlit Cloud work
 import base64
 import importlib.metadata
 import importlib.util
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -397,6 +398,29 @@ def csv_button(label: str, frame: pd.DataFrame, filename: str, key: str):
                        icon=":material/download:")
 
 
+DEMO_DIR = Path(__file__).resolve().parents[1] / "demo_results"
+
+
+def load_demo(name: str):
+    """Results computed in advance (tools/make_demo_results.py), so a demo never waits for training."""
+    try:
+        return json.loads((DEMO_DIR / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st.warning("The saved demo results are not available in this deployment.")
+        return None
+
+
+def demo_note(flag: str):
+    if st.session_state.get(flag):
+        st.caption(":material/inventory_2: Showing saved demo results, computed in advance with the default settings. "
+                   "Press the run button to train live.")
+
+
+def json_button(label: str, obj, filename: str, key: str):
+    st.download_button(label, json.dumps(obj, indent=2, ensure_ascii=False).encode("utf-8"), filename, "application/json", key=key,
+                       icon=":material/data_object:")
+
+
 class ApiError(Exception):
     def __init__(self, message, kind="error"):
         super().__init__(message)
@@ -660,7 +684,15 @@ def tab_titanic_benchmark():
     test_size = c2.slider("Test size", 0.1, 0.5, 0.2, 0.05)
     seed = c3.number_input("Random seed", 0, 9999, 42)
     shown = st.multiselect("Metrics to show", benchmark.METRICS, default=benchmark.METRICS)
-    if st.button("Run Benchmark & Evaluate Models", type="primary", icon=":material/play_arrow:"):
+    bc1, bc2, _ = st.columns([2, 2, 3])
+    run_bench = bc1.button("Run Benchmark & Evaluate Models", type="primary", icon=":material/play_arrow:")
+    if bc2.button("Load saved demo results", icon=":material/inventory_2:", key="bench_demo_btn",
+                  help="Instantly show results computed in advance (all six models, 20% test, seed 42)."):
+        d = load_demo("titanic_benchmark.json")
+        if d:
+            st.session_state["bench"] = (pd.DataFrame(d["results"]).T[benchmark.METRICS], d["test_size"], d["seed"])
+            st.session_state["bench_demo"] = True
+    if run_bench:
         if not chosen:
             st.warning("Select at least one model.")
         else:
@@ -669,6 +701,7 @@ def tab_titanic_benchmark():
                     res = call("GET", "/api/titanic/benchmark", lambda: benchmark.run_titanic_benchmark(chosen, test_size, int(seed)),
                                params={"models": chosen, "test_size": test_size, "seed": int(seed)})
                 st.session_state["bench"] = (pd.DataFrame(res).T[benchmark.METRICS], test_size, int(seed))
+                st.session_state["bench_demo"] = False
             except ApiError as e:
                 show_error(e)
     if "bench" in st.session_state:
@@ -678,6 +711,7 @@ def tab_titanic_benchmark():
             return
         m = m_all[shown]
         st.success("Benchmark completed.")
+        demo_note("bench_demo")
         st.caption(f"Test size {ts:.0%} · seed {sd} · {len(m)} model(s)")
         best = st.columns(len(shown))
         for col, metric in zip(best, shown):
@@ -686,7 +720,11 @@ def tab_titanic_benchmark():
         nice_grouped(m)
         explain("<b>Recall</b>: of the people who really survived, how many the model found. <b>F1</b>: balance between catching survivors and avoiding false alarms. "
                 "<b>AUROC</b> and <b>PRAUC</b>: how well the model ranks survivors above non-survivors, whatever cut-off is used (closer to 1 is better). Green cells mark the best score per metric.")
-        csv_button("Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
+        d1, d2, _ = st.columns([2, 2, 3])
+        with d1:
+            csv_button("Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
+        with d2:
+            json_button("Download results (JSON)", m.to_dict(orient="index"), "titanic_benchmark.json", "dl_bench_json")
 
 
 def tab_titanic_eda():
@@ -1081,21 +1119,31 @@ def page_recommender():
         e1, e2 = st.columns(2)
         nu = e1.slider("Users to test", 50, 1000, 300, 50)
         k = e2.slider("Top k", 5, 30, 10)
-        if st.button("Run offline evaluation", icon=":material/fact_check:"):
+        ec1, ec2, _ = st.columns([2, 2, 3])
+        run_eval = ec1.button("Run offline evaluation", icon=":material/fact_check:")
+        if ec2.button("Load saved demo results", icon=":material/inventory_2:", key="rec_demo_btn",
+                      help="Instantly show an evaluation computed in advance (300 users, top 10)."):
+            d = load_demo("recommender_eval.json")
+            if d:
+                st.session_state["rec_eval"], st.session_state["rec_demo"] = d["result"], True
+        if run_eval:
             try:
                 with st.spinner("Evaluating..."):
                     st.session_state["rec_eval"] = call("GET", "/api/recommender/evaluate", lambda: recommender.evaluate(nu, k, 42),
                                                         params={"n_users": nu, "k": k})
+                    st.session_state["rec_demo"] = False
             except ApiError as e:
                 show_error(e)
         ev = st.session_state.get("rec_eval")
         if ev:
+            demo_note("rec_demo")
             m = st.columns(3)
             m[0].metric("Recommender hit rate", f"{ev['hit_rate']:.1%}")
             m[1].metric("Popularity baseline", f"{ev['popularity_baseline_hit_rate']:.1%}")
             m[2].metric("Improvement", f"{ev['lift']}x")
             nice_bar(pd.Series([ev["hit_rate"], ev["popularity_baseline_hit_rate"]], index=["Recommender", "Popular movies"]), fmt=".1%")
             st.caption(ev["explanation"])
+            json_button("Download evaluation (JSON)", ev, "recommender_evaluation.json", "dl_rec_eval")
 
 
 # ------------------------------------------------------------------ Module 7
@@ -1105,11 +1153,21 @@ def page_automl():
     st.markdown("Upload **your own CSV** (up to 10 MB), choose the column to predict, and five models are trained and compared on a "
                 "hold-out split. The task (classification or regression) is detected automatically.")
     up = st.file_uploader("Upload a CSV file", type=["csv"], key="automl_up")
-    if st.button("No file handy? Use the Titanic CSV", icon=":material/dataset:"):
+    ab1, ab2, _ = st.columns([2, 2, 3])
+    if ab1.button("No file handy? Use the Titanic CSV", icon=":material/dataset:"):
         try:
             st.session_state["automl_sample"] = benchmark._ensure(*benchmark.TITANIC).read_bytes()
         except benchmark.DatasetUnavailable as e:
             st.warning(str(e))
+    if ab2.button("Load saved demo results", icon=":material/inventory_2:", key="automl_demo_btn",
+                  help="Use the Titanic CSV and instantly show a comparison computed in advance (target Survived)."):
+        d = load_demo("automl_titanic.json")
+        if d:
+            try:
+                st.session_state["automl_sample"] = benchmark._ensure(*benchmark.TITANIC).read_bytes()
+                st.session_state["automl_res"], st.session_state["automl_demo"] = d["result"], True
+            except benchmark.DatasetUnavailable as e:
+                st.warning(str(e))
     if up:
         name, data = up.name, up.getvalue()
         st.session_state.pop("automl_sample", None)
@@ -1145,6 +1203,7 @@ def page_automl():
                 st.session_state["automl_res"] = call("POST", "/api/automl/run",
                                                      lambda: automl.run_automl(automl.read_csv(data), target, test_size, int(seed)),
                                                      files=files, data=form)
+            st.session_state["automl_demo"] = False
         except ApiError as e:
             st.session_state.pop("automl_res", None)
             show_error(e)
@@ -1155,6 +1214,7 @@ def page_automl():
     pm = res["primary_metric"]
     good = board[board["model"] == res["best_model"]].iloc[0]
     st.success(automl.summarize(res))
+    demo_note("automl_demo")
     k1, k2, k3 = st.columns(3)
     k1.metric("Best model", res["best_model"])
     k2.metric(pm, f"{good[pm]:.3f}")
@@ -1163,7 +1223,11 @@ def page_automl():
     st.dataframe(board, hide_index=True, width="stretch")
     nice_bar(board.dropna(subset=[pm]).set_index("model")[pm], fmt=".3f")
     explain("Every model is trained on the same rows and scored on rows it has never seen. The tallest bar is the best model for your data.")
-    csv_button("Download leaderboard (CSV)", board, "automl_leaderboard.csv", "dl_automl")
+    a1, a2, _ = st.columns([2, 2, 3])
+    with a1:
+        csv_button("Download leaderboard (CSV)", board, "automl_leaderboard.csv", "dl_automl")
+    with a2:
+        json_button("Download full result (JSON)", res, "automl_result.json", "dl_automl_json")
     section("What mattered most", "Permutation importance on the test rows for the best model: how much the score drops when a column is shuffled.")
     imp = df(res["importance"])
     nice_bar(imp.set_index("feature")["importance"], fmt=".3f", horizontal=True)

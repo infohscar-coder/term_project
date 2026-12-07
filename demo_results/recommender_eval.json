@@ -1,0 +1,12 @@
+{
+  "n_users": 300,
+  "k": 10,
+  "result": {
+    "users_tested": 300,
+    "k": 10,
+    "hit_rate": 0.1767,
+    "popularity_baseline_hit_rate": 0.1033,
+    "lift": 1.71,
+    "explanation": "For 300 real users one liked movie was hidden; the recommender placed it in its top 10 17.7% of the time versus 10.3% for simply recommending popular movies."
+  }
+}

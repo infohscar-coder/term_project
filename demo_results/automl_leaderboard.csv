@@ -1,0 +1,6 @@
+﻿model,Accuracy,F1,AUROC,seconds,rank
+KNN,0.8156,0.7442,0.8495,0.0341,1
+Random Forest,0.8156,0.7442,0.83,0.2851,2
+Decision Tree,0.8156,0.7402,0.8017,0.0323,3
+XGBoost,0.7877,0.7286,0.8128,0.0708,4
+Logistic Regression,0.8045,0.7244,0.8437,0.0349,5

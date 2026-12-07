@@ -117,3 +117,34 @@ def test_style_and_explanation_switches():
     at.toggle(key="explain").set_value(False).run()
     at.toggle(key="dark").set_value(True).run()
     assert not at.exception
+
+
+def _page(nav):
+    from streamlit.testing.v1 import AppTest
+    from pathlib import Path
+    app = str(Path(__file__).resolve().parents[1] / "frontend" / "app.py")
+    at = AppTest.from_file(app, default_timeout=90)
+    at.session_state["nav"] = nav
+    return at.run()
+
+
+def _click(at, label):
+    next(b for b in at.button if b.label == label).click()
+    return at.run()
+
+
+def test_saved_demo_results_benchmark():
+    at = _page("2. Titanic ML Benchmark & EDA")
+    at = _click(at, "Load saved demo results")
+    assert not at.exception
+    assert any("Best Recall" in m.label for m in at.metric)
+    assert any("saved demo results" in c.value for c in at.caption)
+
+
+def test_saved_demo_results_automl_and_recommender():
+    at = _page("7. CSV AutoML Lab")
+    at = _click(at, "Load saved demo results")
+    assert not at.exception
+    assert any(m.label == "Best model" for m in at.metric)
+    at = _page("6. Movie Recommender")
+    assert not at.exception

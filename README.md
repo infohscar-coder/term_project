@@ -40,3 +40,14 @@ Datasets download once from `wesm/pydata-book` (3rd-edition/datasets) into `data
 pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+
+## Saved demo results
+
+`demo_results/` holds results computed in advance (Titanic benchmark, MovieLens recommender evaluation, AutoML on the Titanic CSV) as JSON and CSV.
+The app's **Load saved demo results** buttons show them instantly, so a demo never waits for training. Regenerate them with:
+
+```
+python tools/make_demo_results.py
+```
+
+The JSON/CSV files can also be imported into other tools (for example a local n8n workflow) to continue working with the results.

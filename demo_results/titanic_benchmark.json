@@ -1,0 +1,42 @@
+{
+  "test_size": 0.2,
+  "seed": 42,
+  "results": {
+    "KNN": {
+      "Recall": 0.6957,
+      "F1-Score": 0.7442,
+      "AUROC": 0.8493,
+      "PRAUC": 0.813
+    },
+    "Logistic Regression": {
+      "Recall": 0.6667,
+      "F1-Score": 0.7244,
+      "AUROC": 0.8431,
+      "PRAUC": 0.777
+    },
+    "Naive Bayes": {
+      "Recall": 0.6957,
+      "F1-Score": 0.7111,
+      "AUROC": 0.8072,
+      "PRAUC": 0.7082
+    },
+    "Decision Tree": {
+      "Recall": 0.7246,
+      "F1-Score": 0.7463,
+      "AUROC": 0.7887,
+      "PRAUC": 0.7853
+    },
+    "Random Forest": {
+      "Recall": 0.6812,
+      "F1-Score": 0.7231,
+      "AUROC": 0.8405,
+      "PRAUC": 0.7832
+    },
+    "XGBoost": {
+      "Recall": 0.7246,
+      "F1-Score": 0.7246,
+      "AUROC": 0.8121,
+      "PRAUC": 0.7917
+    }
+  }
+}

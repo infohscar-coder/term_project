@@ -1,0 +1,123 @@
+{
+  "test_size": 0.2,
+  "seed": 42,
+  "result": {
+    "task": "classification",
+    "target": "Survived",
+    "classes": [
+      "0",
+      "1"
+    ],
+    "primary_metric": "F1",
+    "best_model": "KNN",
+    "leaderboard": [
+      {
+        "model": "KNN",
+        "Accuracy": 0.8156,
+        "F1": 0.7442,
+        "AUROC": 0.8495,
+        "seconds": 0.0341,
+        "rank": 1
+      },
+      {
+        "model": "Random Forest",
+        "Accuracy": 0.8156,
+        "F1": 0.7442,
+        "AUROC": 0.83,
+        "seconds": 0.2851,
+        "rank": 2
+      },
+      {
+        "model": "Decision Tree",
+        "Accuracy": 0.8156,
+        "F1": 0.7402,
+        "AUROC": 0.8017,
+        "seconds": 0.0323,
+        "rank": 3
+      },
+      {
+        "model": "XGBoost",
+        "Accuracy": 0.7877,
+        "F1": 0.7286,
+        "AUROC": 0.8128,
+        "seconds": 0.0708,
+        "rank": 4
+      },
+      {
+        "model": "Logistic Regression",
+        "Accuracy": 0.8045,
+        "F1": 0.7244,
+        "AUROC": 0.8437,
+        "seconds": 0.0349,
+        "rank": 5
+      }
+    ],
+    "importance": [
+      {
+        "feature": "Sex",
+        "importance": 0.2306
+      },
+      {
+        "feature": "Fare",
+        "importance": 0.085
+      },
+      {
+        "feature": "Pclass",
+        "importance": 0.0682
+      },
+      {
+        "feature": "Age",
+        "importance": 0.0598
+      },
+      {
+        "feature": "SibSp",
+        "importance": 0.0418
+      },
+      {
+        "feature": "Parch",
+        "importance": 0.0271
+      },
+      {
+        "feature": "Embarked",
+        "importance": 0.0119
+      }
+    ],
+    "features_used": {
+      "numeric": [
+        "Pclass",
+        "Age",
+        "SibSp",
+        "Parch",
+        "Fare"
+      ],
+      "categorical": [
+        "Sex",
+        "Embarked"
+      ]
+    },
+    "dropped_columns": [
+      {
+        "column": "PassengerId",
+        "reason": "every value is different - looks like an ID"
+      },
+      {
+        "column": "Name",
+        "reason": "too many distinct text values (> 30) - looks like an ID or free text"
+      },
+      {
+        "column": "Ticket",
+        "reason": "too many distinct text values (> 30) - looks like an ID or free text"
+      },
+      {
+        "column": "Cabin",
+        "reason": "too many distinct text values (> 30) - looks like an ID or free text"
+      }
+    ],
+    "split": {
+      "train": 712,
+      "test": 179,
+      "dropped_rows_missing_target": 0
+    },
+    "majority_baseline_accuracy": 0.6166
+  }
+}
