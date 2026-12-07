@@ -80,7 +80,7 @@ BADGES = [("#2F5BEA", "#5B8DEF"), ("#0EA5A4", "#34D399"), ("#7C3AED", "#A78BFA")
 
 CSS = """
 <style>
-:root{--brand:#2F5BEA;--ink:#1B2430;--muted:#6B7685;--line:#E3E8F1;}
+:root{--brand:#2F5BEA;--ink:#1B2430;--muted:#6B7685;--line:#E3E8F1;--surface:#fff;}
 .block-container{padding-top:4.6rem;padding-bottom:3rem;max-width:1200px;}
 footer{visibility:hidden;}
 [data-testid="stHeaderActionElements"]{display:none;}
@@ -101,7 +101,7 @@ a.brand:hover img{transform:scale(1.06);}
 .sec{margin:2rem 0 .9rem 0;}
 .sec h3{margin:0;font-size:1.35rem;} .sec p{margin:.15rem 0 0 0;color:var(--muted);font-size:.9rem;}
 .ico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;margin-bottom:.5rem;}
-.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-height:235px;margin-bottom:10px;
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-height:235px;margin-bottom:10px;
   box-shadow:0 1px 2px rgba(16,24,40,.04);transition:box-shadow .15s,transform .15s;}
 .card:hover{box-shadow:0 8px 20px rgba(16,24,40,.08);transform:translateY(-2px);}
 .card h4{margin:.2rem 0 .35rem 0;font-size:1.02rem;color:var(--ink);}
@@ -109,7 +109,7 @@ a.brand:hover img{transform:scale(1.06);}
 .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.74rem;font-weight:600;margin-top:.6rem;}
 .pill.ok{background:#E7F8EF;color:#0F7B43;} .pill.warn{background:#FFF4DB;color:#8A5A00;}
 .techgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
-a.tech{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:14px;
+a.tech{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;
   padding:14px 16px;text-decoration:none!important;color:var(--ink)!important;box-shadow:0 1px 2px rgba(16,24,40,.04);
   transition:box-shadow .15s,transform .15s,border-color .15s;}
 a.tech:hover{border-color:var(--brand);box-shadow:0 8px 20px rgba(47,91,234,.14);transform:translateY(-2px);}
@@ -119,7 +119,7 @@ a.tech .txt{flex:1;min-width:0;} a.tech b{display:block;font-size:.97rem;}
 a.tech small{color:var(--muted);font-size:.78rem;}
 a.tech .go{color:var(--muted);display:flex;} a.tech:hover .go{color:var(--brand);}
 a.tech.off{opacity:.55;}
-[data-testid="stMetric"]{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+[data-testid="stMetric"]{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;
   box-shadow:0 1px 2px rgba(16,24,40,.04);}
 [data-testid="stMetricLabel"]{color:var(--muted);}
 [data-testid="stMetricValue"]{font-size:1.45rem;}
@@ -127,13 +127,35 @@ a.tech.off{opacity:.55;}
 .stTabs [data-baseweb="tab"]{font-weight:600;}
 .stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{border-radius:10px;font-weight:600;}
 [data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:10px;overflow:hidden;}
-[data-testid="stForm"]{border:1px solid var(--line);border-radius:14px;background:#fff;padding:1.2rem 1.4rem;}
-[data-testid="stFileUploader"] section{border-radius:12px;background:#fff;}
+[data-testid="stForm"]{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:1.2rem 1.4rem;}
+[data-testid="stFileUploader"] section{border-radius:12px;background:var(--surface);}
 .crumb{color:var(--muted);font-size:.82rem;margin-bottom:.3rem;}
 .app-footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);}
 </style>
 """
+DARK_CSS = """
+<style>
+:root{--ink:#E7ECF5;--muted:#9AA6B8;--line:#2B3548;--surface:#172033;}
+.stApp,[data-testid="stAppViewContainer"],[data-testid="stHeader"]{background:#0E1420!important;color:#E7ECF5;}
+[data-testid="stSidebar"],[data-testid="stSidebar"]>div{background:#111A2B!important;}
+.stApp p,.stApp label,.stApp span,.stApp li,.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp small,
+[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"],[data-testid="stMetricValue"],[data-testid="stMetricLabel"]{color:#E7ECF5;}
+.hero h1,.hero p,.ico,a.tech .badge{color:#fff!important;}
+.pill.ok{background:#12372A;color:#6EE7B7;} .pill.warn{background:#3A2E10;color:#FCD34D;}
+input,textarea,[data-baseweb="select"]>div,[data-baseweb="input"],[data-baseweb="textarea"]{background:#1B263B!important;color:#E7ECF5!important;}
+[data-testid="stExpander"],[data-testid="stChatMessage"]{background:#172033;border-color:#2B3548;}
+.stTabs [data-baseweb="tab-list"]{border-bottom-color:#2B3548;}
+.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{background:#1B263B;color:#E7ECF5;border-color:#34425C;}
+.stButton>button[kind="primary"],[data-testid="stFormSubmitButton"]>button[kind="primary"]{background:#2F5BEA;border-color:#2F5BEA;color:#fff;}
+[data-testid="stDataFrame"]{filter:invert(.92) hue-rotate(180deg);}
+[data-testid="stAlert"],[data-testid="stAlertContainer"]{background:#1B2B4A!important;color:#DCE6FA!important;}
+[data-testid="stAlert"] *{color:#DCE6FA!important;}
+[data-testid="stVegaLiteChart"],[data-testid="stImage"] img.chart{filter:invert(.92) hue-rotate(180deg);}
+</style>
+"""
 st.markdown(CSS, unsafe_allow_html=True)
+if st.session_state.get("dark"):
+    st.markdown(DARK_CSS, unsafe_allow_html=True)
 
 
 def svg(name: str, size: int = 22) -> str:
@@ -245,6 +267,7 @@ with st.sidebar:
                 '<div class="brand-sub">Integrated web service</div>', unsafe_allow_html=True)
     module = st.radio("Select AI Module", [OVERVIEW, *MODULES], key="nav")
     st.divider()
+    st.toggle("Dark mode", key="dark", help="Switch the whole app between light and dark.")
     if BACKEND_URL and backend_online(BACKEND_URL):
         st.success("Backend: online")
     elif BACKEND_URL:
