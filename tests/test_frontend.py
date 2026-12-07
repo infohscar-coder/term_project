@@ -48,10 +48,12 @@ def test_benchmark_page_options():
 
 def test_titanic_predictor_and_eda_filters():
     at = run("2. Titanic ML Benchmark & EDA")
-    [b for b in at.get("form_submit_button") if b.proto.label == "Predict survival"][0].click().run()
+    [b for b in at.get("form_submit_button") if b.proto.label == "Get my boarding pass"][0].click().run()
     assert not at.exception
-    assert any("Survival probability" in str(p.proto.text) for p in at.get("progress"))
     metrics = {m.label: m.value for m in at.metric}
+    assert "Passengers like you" in metrics and "Overall survival rate" in metrics
+    assert at.session_state["pass"]["res"]["survival_probability"] >= 0
+    assert any(b.label == "Run all models" for b in at.button)
     assert metrics["Passengers"] == "891"
 
 
@@ -63,4 +65,9 @@ def test_overview_open_button_navigates():
 
 def test_vision_pages_degrade_gracefully():
     at = run("3. ResNet-18 Image Classification")
+    assert not at.exception
+
+
+def test_rag_chat_history():
+    at = run("5. RAG Document Q&A")
     assert not at.exception

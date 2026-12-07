@@ -17,7 +17,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from core import autoreply, benchmark, rag, vision
+from core import autoreply, benchmark, rag, ticket, vision
 from core.config import get_secret
 from core.llm import llm_configured
 
@@ -510,10 +510,13 @@ def tab_titanic_eda():
 
 
 def tab_titanic_predict():
-    st.markdown("Describe a passenger and a model estimates their chance of survival (trained on the full Titanic data).")
+    st.markdown("Board the Titanic. Fill in your details and a model estimates whether you would have survived, "
+                "then compares you with real passengers.")
     with st.form("predict_form"):
-        c1, c2, c3 = st.columns(3)
-        model = c1.selectbox("Model", benchmark.MODEL_NAMES, index=1)
+        n1, n2 = st.columns([2, 1])
+        name = n1.text_input("Your name (printed on the ticket)", placeholder="e.g. Jack Dawson")
+        model = n2.selectbox("Model", benchmark.MODEL_NAMES, index=1)
+        c2, c3 = st.columns(2)
         pclass = c2.radio("Passenger class", [1, 2, 3], index=2, horizontal=True)
         sex = c3.radio("Sex", ["female", "male"], horizontal=True)
         d1, d2, d3, d4 = st.columns(4)
@@ -522,18 +525,56 @@ def tab_titanic_predict():
         parch = d3.number_input("Parents / children aboard", 0, 10, 0)
         fare = d4.number_input("Fare", 0.0, 1000.0, 15.0, 1.0)
         embarked = st.selectbox("Port of embarkation", ["S", "C", "Q"], format_func=lambda x: {"S": "Southampton (S)", "C": "Cherbourg (C)", "Q": "Queenstown (Q)"}[x])
-        go = st.form_submit_button("Predict survival", type="primary", icon=":material/psychology:")
+        go = st.form_submit_button("Get my boarding pass", type="primary", icon=":material/confirmation_number:")
     if go:
         body = dict(model=model, pclass=int(pclass), sex=sex, age=float(age), sibsp=int(sibsp), parch=int(parch),
                     fare=float(fare), embarked=embarked)
         try:
             res = call("POST", "/api/titanic/predict", lambda: benchmark.predict_titanic(**body), json=body)
-            p = res["survival_probability"]
-            r1, r2 = st.columns([1, 2])
-            r1.metric("Prediction", res["prediction"])
-            r2.progress(p, text=f"Survival probability: {p:.1%} ({res['model']})")
+            rows = call("GET", "/api/titanic/data", lambda: {"rows": benchmark.titanic_records()})["rows"]
+            sim = ticket.similar_passengers(rows, body["pclass"], sex, body["age"])
+            st.session_state["pass"] = dict(res=res, sim=sim, name=name.strip(), body=body)
         except ApiError as e:
             show_error(e)
+    saved = st.session_state.get("pass")
+    if not saved:
+        return
+    res, sim, body = saved["res"], saved["sim"], saved["body"]
+    p = res["survival_probability"]
+    ok = p >= 0.5
+    tone = "#1F9D6B" if ok else "#D64545"
+    who = saved["name"] or "Passenger"
+    st.markdown(
+        f"<div class='card' style='min-height:0;border-left:6px solid {tone}'>"
+        f"<h4>{who} &middot; class {body['pclass']} &middot; {body['sex']} &middot; age {body['age']:g}</h4>"
+        f"<p style='font-size:1.7rem;font-weight:700;color:{tone};margin:.2rem 0'>{p:.0%} &nbsp; {res['prediction']}</p>"
+        f"<p>Estimate from {res['model']} trained on all 891 passengers.</p></div>", unsafe_allow_html=True)
+    st.progress(p)
+    m1, m2, m3 = st.columns(3)
+    if sim["n"]:
+        m1.metric("Passengers like you", sim["n"], help=f"Same class and sex, age within ±{sim['window']:g} years")
+        m2.metric("Of them survived", f"{sim['survived']} ({sim['rate']:.0%})")
+    else:
+        m1.metric("Passengers like you", 0)
+    m3.metric("Overall survival rate", f"{sum(int(r['Survived']) for r in rows) / len(rows):.0%}")
+    png = ticket.render_ticket(who, body["pclass"], body["sex"], body["age"], body["embarked"], p, res["prediction"], sim, res["model"])
+    st.image(png, caption="Your boarding pass", width="stretch")
+    st.download_button("Download boarding pass (PNG)", png, "titanic_boarding_pass.png", "image/png",
+                       key="dl_pass", icon=":material/download:")
+    with st.expander("What if...? Compare all six models on this passenger"):
+        if st.button("Run all models", key="whatif"):
+            out = []
+            for m in benchmark.MODEL_NAMES:
+                try:
+                    r = call("POST", "/api/titanic/predict", lambda m=m: benchmark.predict_titanic(**{**body, "model": m}), json={**body, "model": m})
+                    out.append({"model": m, "survival_probability": r["survival_probability"], "prediction": r["prediction"]})
+                except ApiError as e:
+                    show_error(e)
+                    break
+            if out:
+                t = pd.DataFrame(out)
+                st.bar_chart(t.set_index("model")["survival_probability"], color="#2F5BEA")
+                st.dataframe(t, hide_index=True, width="stretch")
 
 
 def tab_movielens():
@@ -601,14 +642,24 @@ def page_titanic():
 
 
 # ------------------------------------------------------------------ Modules 3 & 4
-def _upload(label):
-    f = st.file_uploader(label, type=["jpg", "jpeg", "png"])
-    return (f.name, f.getvalue(), f.type or "image/jpeg") if f else None
+def _upload(label, key):
+    """Upload a file or take a photo with the webcam / phone camera."""
+    t_up, t_cam = st.tabs(["Upload image", "Take a photo"])
+    f = t_up.file_uploader(label, type=["jpg", "jpeg", "png"], key=f"up_{key}")
+    shot = None
+    with t_cam:
+        if st.toggle("Turn on camera", key=f"camtoggle_{key}"):
+            shot = st.camera_input("Point the camera at a cat, a dog or any objects", key=f"cam_{key}")
+    if f:
+        return f.name, f.getvalue(), f.type or "image/jpeg"
+    if shot:
+        return "camera.jpg", shot.getvalue(), "image/jpeg"
+    return None
 
 
 def page_classify():
     page_header("image", "ResNet-18 Image Classification (Cat vs. Dog)")
-    up = _upload("Upload an image (cat or dog)...")
+    up = _upload("Upload an image (cat or dog)...", "cls")
     if not up:
         return
     left, right = st.columns(2)
@@ -630,7 +681,7 @@ def page_classify():
 
 def page_yolo():
     page_header("frame_inspect", "YOLOv8 Object Detection")
-    up = _upload("Upload an image with objects...")
+    up = _upload("Upload an image with objects...", "yolo")
     if not up:
         return
     conf = st.slider("Confidence threshold", 0.05, 0.95, 0.25, 0.05)
@@ -664,31 +715,53 @@ def page_yolo():
 
 
 # ------------------------------------------------------------------ Module 5
+def _render_turn(t):
+    with st.chat_message("user"):
+        st.write(t["q"])
+    with st.chat_message("assistant"):
+        if t.get("error"):
+            st.error(t["error"])
+            return
+        (st.write if t["grounded"] else st.warning)(t["a"])
+        st.caption(f"{'Grounded in the document' if t['grounded'] else 'Not found in the document'} · mode: {t['mode']} · "
+                   f"chunks searched: {t['n_chunks']}")
+        if t["sources"]:
+            with st.expander(f"Retrieved context ({len(t['sources'])})"):
+                for i, src in enumerate(t["sources"], 1):
+                    st.markdown(f"**[{i}]** relevance {src['score']}")
+                    st.text(src["text"])
+
+
 def page_rag():
     page_header("menu_book", "RAG Document Q&A")
     doc = st.file_uploader("Upload reference document (TXT/PDF)", type=["txt", "pdf"])
-    q = st.text_input("Ask a question about the document")
-    if st.button("Get AI Answer", type="primary", icon=":material/search:"):
-        if not doc or not q.strip():
-            st.warning("Please upload a document and enter a question.")
-            return
+    if doc and st.session_state.get("rag_doc") != doc.name:   # new document -> fresh conversation
+        st.session_state["rag_doc"], st.session_state["rag_chat"] = doc.name, []
+    chat = st.session_state.setdefault("rag_chat", [])
+    if not doc:
+        st.info("Upload a document, then chat with it. Answers come only from the document; "
+                "if the information is missing you will be told.")
+    for t in chat:
+        _render_turn(t)
+    q = st.chat_input("Ask a question about the document", disabled=not doc)
+    if doc and q and q.strip():
         data = doc.getvalue()
         try:
             with st.spinner("Retrieving context and answering..."):
                 res = call("POST", "/api/rag", lambda: rag.answer_question(doc.name, data, q),
                            files={"file": (doc.name, data, doc.type or "text/plain")}, data={"question": q})
-            (st.success if res["grounded"] else st.warning)("Answer" if res["grounded"] else "Not found in the document")
-            st.write(res["answer"])
-            st.download_button("Download answer (TXT)", f"Q: {q}\n\nA: {res['answer']}\n".encode("utf-8"), "answer.txt",
-                               key="dl_rag", icon=":material/download:")
-            st.caption(f"Mode: {res['mode']} · chunks searched: {res['n_chunks']}")
-            if res["sources"]:
-                with st.expander(f"Retrieved context ({len(res['sources'])})"):
-                    for i, s in enumerate(res["sources"], 1):
-                        st.markdown(f"**[{i}]** relevance {s['score']}")
-                        st.text(s["text"])
+            turn = dict(q=q, a=res["answer"], grounded=res["grounded"], mode=res["mode"], n_chunks=res["n_chunks"], sources=res["sources"])
         except ApiError as e:
-            show_error(e)
+            turn = dict(q=q, error=str(e))
+        chat.append(turn)
+        _render_turn(turn)
+    if chat:
+        c1, c2 = st.columns([1, 1])
+        text = "\n\n".join(f"Q: {t['q']}\nA: {t.get('a') or t.get('error')}" for t in chat)
+        c1.download_button("Download conversation (TXT)", text.encode("utf-8"), "conversation.txt", key="dl_rag", icon=":material/download:")
+        if c2.button("Clear conversation", icon=":material/delete:"):
+            st.session_state["rag_chat"] = []
+            st.rerun()
 
 
 {OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
