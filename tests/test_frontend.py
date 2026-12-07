@@ -95,3 +95,10 @@ def test_recommender_page_flow():
     at.multiselect[0].set_value(["Toy Story (1995)", "Aladdin (1992)"]).run()
     [b for b in at.button if b.label == "Recommend"][0].click().run()
     assert not at.exception and any("recommendations from" in s.value for s in at.success)
+
+
+def test_logo_button_returns_to_overview():
+    at = run("2. Titanic ML Benchmark & EDA")
+    assert at.sidebar.radio[0].value == "2. Titanic ML Benchmark & EDA"
+    at.button(key="brand_btn").click().run()
+    assert not at.exception and at.sidebar.radio[0].value == "Overview"

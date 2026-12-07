@@ -93,9 +93,12 @@ footer{visibility:hidden;}
 h1,h2,h3{letter-spacing:-.01em;color:var(--ink);}
 [data-testid="stSidebar"]{border-right:1px solid var(--line);}
 [data-testid="stSidebar"] .block-container{padding-top:1.5rem;}
-a.brand{display:flex;align-items:center;gap:12px;margin-bottom:.2rem;text-decoration:none!important;}
-a.brand img{height:54px;width:auto;transition:transform .15s;}
-a.brand:hover img{transform:scale(1.06);}
+div.brand{display:flex;align-items:center;gap:12px;margin-bottom:.2rem;}
+div.brand img{height:54px;width:auto;transition:transform .15s;}
+.st-key-brand{position:relative;}
+.st-key-brand:hover img{transform:scale(1.06);}
+.st-key-brand_btn{position:absolute!important;inset:0;margin:0!important;z-index:5;}
+.st-key-brand_btn .stButton,.st-key-brand_btn button{width:100%;height:100%;opacity:0;cursor:pointer;}
 .brand .logo{width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#1E3A8A,#2F5BEA 60%,#5B8DEF);
   display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.95rem;}
 .brand b{font-size:1.05rem;color:var(--ink);} .brand b span{color:var(--brand);}
@@ -144,7 +147,7 @@ a.tech.off{opacity:.55;}
 @keyframes popIn{0%{opacity:0;transform:scale(.92)}60%{transform:scale(1.03)}100%{opacity:1;transform:none}}
 .block-container{animation:fadeUp .45s ease-out both;}
 .hero{background-size:200% 200%;animation:shimmer 9s ease-in-out infinite alternate,fadeUp .5s ease-out both;}
-a.brand img{animation:floaty 4s ease-in-out infinite;}
+div.brand img{animation:floaty 4s ease-in-out infinite;}
 .card,a.tech,[data-testid="stMetric"]{animation:popIn .5s ease-out both;}
 [data-testid="stColumn"]:nth-child(2) .card,[data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"]{animation-delay:.08s;}
 [data-testid="stColumn"]:nth-child(3) .card,[data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"]{animation-delay:.16s;}
@@ -178,6 +181,47 @@ input,textarea,[data-baseweb="select"]>div,[data-baseweb="input"],[data-baseweb=
 [data-testid="stAlert"],[data-testid="stAlertContainer"]{background:#1B2B4A!important;color:#DCE6FA!important;}
 [data-testid="stAlert"] *{color:#DCE6FA!important;}
 [data-testid="stVegaLiteChart"],[data-testid="stImage"] img.chart{filter:invert(.92) hue-rotate(180deg);}
+/* radios and checkboxes: dark discs instead of white ones */
+[data-baseweb="radio"]>div:first-child{background:#1B263B!important;border-color:#4A5A78!important;}
+[data-baseweb="radio"] input:checked+div,[data-baseweb="radio"]>div:first-child:has(+input:checked){border-color:#2F5BEA!important;}
+[data-baseweb="checkbox"]>span:first-child{border-color:#4A5A78!important;}
+/* select / multiselect / number input shells */
+[data-baseweb="select"]>div,[data-baseweb="select"] [data-baseweb="input"],[data-baseweb="base-input"],[data-testid="stNumberInputContainer"],[data-testid="stNumberInputContainer"]>div{background:#1B263B!important;border-color:#34425C!important;}
+[data-baseweb="select"] input,[data-baseweb="base-input"] input,[data-testid="stNumberInputContainer"] input{background:transparent!important;color:#E7ECF5!important;}
+[data-baseweb="select"] svg,[data-testid="stNumberInputContainer"] svg{fill:#9AA6B8!important;color:#9AA6B8!important;}
+[data-testid="stNumberInputContainer"] button{background:#22304A!important;color:#E7ECF5!important;border-color:#34425C!important;}
+/* dropdown menus render in a portal outside .stApp */
+[data-baseweb="popover"],[data-baseweb="popover"]>div,[data-baseweb="menu"],ul[role="listbox"]{background:#172033!important;color:#E7ECF5!important;border-color:#2B3548!important;}
+[data-baseweb="popover"] li,[data-baseweb="popover"] [role="option"]{background:#172033!important;color:#E7ECF5!important;}
+[data-baseweb="popover"] li:hover,[data-baseweb="popover"] [role="option"]:hover,[data-baseweb="popover"] [aria-selected="true"]{background:#22304A!important;}
+[data-baseweb="popover"] *{color:#E7ECF5;}
+/* current Streamlit DOM: radio discs and select shells */
+[data-testid="stRadioOption"]:not(:has(input:checked))>div>div:first-child{background:#1B263B!important;border:1.5px solid #4A5A78!important;}
+[data-testid="stSelectbox"]>div>div,[data-testid="stMultiSelect"]>div>div,[data-testid="stSelectbox"] div:has(>input),[data-testid="stMultiSelect"] div:has(>[data-testid="stMultiSelectTagsContainer"]){background:#1B263B!important;border-color:#34425C!important;}
+[data-testid="stSelectbox"] input,[data-testid="stMultiSelect"] input{background:transparent!important;}
+[data-testid="stSelectbox"] button,[data-testid="stMultiSelect"] button,[data-testid="stSelectbox"] svg,[data-testid="stMultiSelect"] svg{color:#9AA6B8!important;fill:#9AA6B8!important;}
+[data-testid$="VirtualDropdown"],[data-testid$="Dropdown"],[role="listbox"]{background:#172033!important;color:#E7ECF5!important;border:1px solid #2B3548;border-radius:10px;}
+[role="listbox"] [role="option"],[data-testid$="VirtualDropdown"] li{background:transparent!important;color:#E7ECF5!important;}
+[role="listbox"] [role="option"]:hover,[role="listbox"] [role="option"][aria-selected="true"]{background:#22304A!important;}
+[role="listbox"] *{color:#E7ECF5;}
+/* chat input bar pinned to the bottom */
+[data-testid="stBottom"],[data-testid="stBottom"]>div,[data-testid="stBottomBlockContainer"],[data-testid="stChatInput"],[data-testid="stChatInput"]>div,[data-testid="stChatInput"] [data-baseweb]{background:#0E1420!important;}
+[data-testid="stChatInput"]{border:1px solid #34425C!important;border-radius:14px;}
+[data-testid="stChatInput"] textarea{background:transparent!important;color:#E7ECF5!important;}
+[data-testid="stChatInput"] textarea::placeholder,input::placeholder,textarea::placeholder{color:#7F8CA3!important;opacity:1;}
+[data-testid="stChatInput"] button{background:#22304A!important;color:#E7ECF5!important;}
+[data-testid="stChatInput"] button svg{fill:#E7ECF5!important;}
+/* uploader, camera, delta pills, hover toolbars */
+[data-testid="stFileUploaderDropzone"]{background:#172033!important;border-color:#34425C!important;}
+[data-testid="stFileUploaderDropzone"] button,[data-testid="stCameraInput"] button{background:#1B263B!important;color:#E7ECF5!important;border-color:#34425C!important;}
+[data-testid="stFileUploaderDropzone"] *{color:#C9D3E3;}
+[data-testid="stMetricDelta"]{background:#12372A!important;}
+[data-testid="stMetricDelta"] *{color:#6EE7B7!important;}
+[data-testid="stElementToolbarButtonContainer"]{background:#1B263B!important;}
+[data-testid="stElementToolbarButtonContainer"] *{color:#C9D3E3!important;fill:#C9D3E3!important;}
+[data-testid="stTooltipIcon"] svg,[data-testid="stTooltipHoverTarget"] svg{color:#9AA6B8!important;fill:#9AA6B8!important;}
+[data-testid="stSlider"] [data-testid="stTickBar"] *{color:#9AA6B8;}
+[data-testid="stCameraInput"]>div{background:#172033;}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -288,12 +332,17 @@ MODULES = [
     "6. Movie Recommender",
     "7. CSV AutoML Lab",
 ]
+def go_to(target: str):
+    st.session_state["nav"] = target
+
+
 with st.sidebar:
     _logo = logo_data_uri()
     _mark = f'<img src="{_logo}" alt="Logo">' if _logo else '<div class="logo">AI</div>'
-    st.markdown(f'<a class="brand" href="{APP_URL}" target="_top" title="Back to the home page">{_mark}'
-                '<b>AI & Data <span>Analysis</span></b></a>'
-                '<div class="brand-sub">Integrated web service</div>', unsafe_allow_html=True)
+    with st.container(key="brand"):   # logo + title; an invisible button on top sends people back to the Overview
+        st.markdown(f'<div class="brand">{_mark}<b>AI & Data <span>Analysis</span></b></div>'
+                    '<div class="brand-sub">Integrated web service</div>', unsafe_allow_html=True)
+        st.button("Back to Overview", key="brand_btn", on_click=go_to, args=(OVERVIEW,), help="Back to the Overview")
     module = st.radio("Select AI Module", [OVERVIEW, *MODULES], key="nav")
     st.divider()
     st.toggle("Dark mode", key="dark", help="Switch the whole app between light and dark.")
@@ -307,8 +356,6 @@ with st.sidebar:
                else ":material/error: Gemini key not set — template/extractive fallbacks are used")
 
 
-def go_to(target: str):
-    st.session_state["nav"] = target
 
 
 # ------------------------------------------------------------------ Overview
