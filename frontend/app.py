@@ -131,6 +131,27 @@ a.tech.off{opacity:.55;}
 [data-testid="stFileUploader"] section{border-radius:12px;background:var(--surface);}
 .crumb{color:var(--muted);font-size:.82rem;margin-bottom:.3rem;}
 .app-footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes shimmer{0%{background-position:0% 50%}100%{background-position:100% 50%}}
+@keyframes popIn{0%{opacity:0;transform:scale(.92)}60%{transform:scale(1.03)}100%{opacity:1;transform:none}}
+.block-container{animation:fadeUp .45s ease-out both;}
+.hero{background-size:200% 200%;animation:shimmer 9s ease-in-out infinite alternate,fadeUp .5s ease-out both;}
+a.brand img{animation:floaty 4s ease-in-out infinite;}
+.card,a.tech,[data-testid="stMetric"]{animation:popIn .5s ease-out both;}
+[data-testid="stColumn"]:nth-child(2) .card,[data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"]{animation-delay:.08s;}
+[data-testid="stColumn"]:nth-child(3) .card,[data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"]{animation-delay:.16s;}
+[data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"]{animation-delay:.24s;}
+a.tech:nth-child(3n+2){animation-delay:.07s;} a.tech:nth-child(3n){animation-delay:.14s;}
+.ico{transition:transform .25s;} .card:hover .ico{transform:rotate(-8deg) scale(1.08);}
+.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"]>button{transition:transform .12s,box-shadow .2s;}
+.stButton>button:hover,.stDownloadButton>button:hover,[data-testid="stFormSubmitButton"]>button:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(47,91,234,.2);}
+.stButton>button:active{transform:scale(.97);}
+[data-testid="stProgress"] [role="progressbar"]>div{transition:width .9s cubic-bezier(.2,.8,.2,1);}
+[data-testid="stChatMessage"]{animation:fadeUp .35s ease-out both;}
+.stTabs [data-baseweb="tab"]{transition:color .2s;}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 </style>
 """
 DARK_CSS = """
@@ -575,6 +596,10 @@ def tab_titanic_predict():
             rows = call("GET", "/api/titanic/data", lambda: {"rows": benchmark.titanic_records()})["rows"]
             sim = ticket.similar_passengers(rows, body["pclass"], sex, body["age"])
             st.session_state["pass"] = dict(res=res, sim=sim, name=name.strip(), body=body)
+            if res["survival_probability"] >= 0.5:
+                st.balloons()
+            else:
+                st.toast("The odds were against this passenger... try another class or fare!", icon=":material/sailing:")
         except ApiError as e:
             show_error(e)
     saved = st.session_state.get("pass")
