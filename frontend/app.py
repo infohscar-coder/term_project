@@ -17,7 +17,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from core import autoreply, benchmark, rag, ticket, vision
+from core import autoreply, automl, benchmark, rag, recommender, ticket, vision
 from core.config import get_secret
 from core.llm import llm_configured
 
@@ -50,9 +50,7 @@ st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_
 
 def _lock_light_theme():
     """Ask dark-mode extensions (Dark Reader etc.) to leave the page alone and declare a light colour scheme."""
-    import streamlit.components.v1 as components
-    components.html(
-        """<script>
+    html = """<script>
         const d = window.parent.document;
         for (const [n, c] of [["darkreader-lock", ""], ["color-scheme", "light"], ["supported-color-schemes", "light"]]) {
           if (!d.head.querySelector('meta[name="' + n + '"]')) {
@@ -60,7 +58,15 @@ def _lock_light_theme():
           }
         }
         d.documentElement.style.colorScheme = "light";
-        </script>""", height=0)
+        </script>"""
+    try:
+        if hasattr(st, "iframe"):          # newer Streamlit: st.components.v1.html was removed/deprecated
+            st.iframe(html, height=1)
+        else:
+            import streamlit.components.v1 as components
+            components.html(html, height=0)
+    except Exception:  # noqa: BLE001 - purely cosmetic, must never break the app
+        pass
 
 
 _lock_light_theme()
@@ -279,6 +285,8 @@ MODULES = [
     "3. ResNet-18 Image Classification",
     "4. YOLOv8 Object Detection",
     "5. RAG Document Q&A",
+    "6. Movie Recommender",
+    "7. CSV AutoML Lab",
 ]
 with st.sidebar:
     _logo = logo_data_uri()
@@ -356,6 +364,8 @@ def page_overview():
         ("image", "ResNet-18 Classification", "Cat vs. dog prediction with confidence bars and top-5 classes.", "Ready" if vision_ok else "Needs PyTorch", vision_ok),
         ("scan", "YOLOv8 Detection", "Bounding boxes, class counts and a detections table on your own images.", "Ready" if yolo_ok else "Needs ultralytics", yolo_ok),
         ("doc", "RAG Document Q&A", "Upload a TXT/PDF and get answers grounded in the document, or a clear 'not found'.", "Ready", True),
+        ("rocket", "Movie Recommender", "Rate movies you know and get personalised picks from 1M real MovieLens ratings, with an offline accuracy test.", "Ready", True),
+        ("chart", "CSV AutoML Lab", "Upload any CSV, choose a target, and let five models compete. See the leaderboard and what mattered.", "Ready", True),
     ]
     cols = st.columns(3)
     for i, (ic, t, d, pill, ok) in enumerate(cards):
@@ -363,7 +373,7 @@ def page_overview():
             card(ic, t, d, pill, ok, tone=i)
             st.button("Open module", key=f"open{i}", on_click=go_to, args=(MODULES[i],), width="stretch")
             st.write("")
-    with cols[2]:
+    with cols[len(cards) % 3]:
         card("rocket", "Quick start", "Pick a module here or in the sidebar. Every page waits for your input — nothing runs until you press its button.", "Tip", True, tone=5)
 
     section("Technology stack", "Everything this service is built with — click a card to open its documentation.")
@@ -830,9 +840,172 @@ def page_rag():
             st.rerun()
 
 
+# ------------------------------------------------------------------ Module 6
+def _rec_card(r, rank):
+    st.markdown(
+        f"<div class='card' style='min-height:0'><h4>#{rank} {r['title']}</h4>"
+        f"<p>{r['genres'].replace('|', ' · ')}</p>"
+        f"<span class='pill ok'>match {r['match']:.0f}%</span> "
+        f"<span class='pill warn'>avg {r['avg_rating']:.2f} ({r['n_ratings']:,} ratings)</span>"
+        f"<p style='margin-top:.5rem'>Because you rated <b>{r['because_you_liked']}</b></p></div>", unsafe_allow_html=True)
+
+
+def page_recommender():
+    page_header("movie", "Movie Recommender")
+    st.markdown("Item-based collaborative filtering on **MovieLens 1M** (`wesm/pydata-book`). Tell it which movies you know and how "
+                "you rated them; it finds movies that people with a similar taste rated alike. The first start downloads about 24 MB.")
+    if st.button("Start the recommender", type="primary", icon=":material/play_arrow:") or "rec_cat" in st.session_state:
+        if "rec_cat" not in st.session_state:
+            try:
+                with st.spinner("Loading ratings and building the similarity model..."):
+                    st.session_state["rec_cat"] = call("GET", "/api/recommender/catalog", lambda: {"movies": recommender.catalog()})["movies"]
+            except ApiError as e:
+                show_error(e)
+                return
+    else:
+        return
+    cat = pd.DataFrame(st.session_state["rec_cat"])
+    t_rec, t_eval = st.tabs(["Get recommendations", "How good is it?"])
+    with t_rec:
+        titles = cat["title"].tolist()
+        picked = st.multiselect("Movies you have seen (type to search)", titles, max_selections=15,
+                                help=f"{len(titles):,} movies with at least {recommender.MIN_RATINGS} ratings")
+        ratings = {}
+        if picked:
+            st.caption("How did you like them? 5 = loved it, 1 = hated it. Ratings of 3 are neutral and do not influence the result.")
+            cols = st.columns(3)
+            for i, t in enumerate(picked):
+                ratings[t] = cols[i % 3].select_slider(t, options=[1, 2, 3, 4, 5], value=5, key=f"rate_{t}")
+        genres_all = sorted({g for gs in cat["genres"] for g in gs.split("|")})
+        f1, f2 = st.columns(2)
+        genres = f1.multiselect("Only these genres (movie must match all)", genres_all)
+        yr = f2.slider("Release year", 1919, 2000, (1919, 2000))
+        f3, f4 = st.columns(2)
+        n = f3.slider("How many recommendations", 3, 30, 9)
+        min_n = f4.slider("Minimum number of ratings", recommender.MIN_RATINGS, 1500, recommender.MIN_RATINGS, 50,
+                          help="Higher = only well-known movies")
+        if st.button("Recommend", type="primary", icon=":material/auto_awesome:", disabled=not picked):
+            body = dict(liked=[{"title": t, "rating": float(r)} for t, r in ratings.items()], n=n, genres=genres or None,
+                        min_ratings=min_n, year_from=yr[0], year_to=yr[1])
+            try:
+                with st.spinner("Finding movies you may like..."):
+                    st.session_state["rec_res"] = call("POST", "/api/recommender/recommend", lambda: recommender.recommend(**body), json=body)
+            except ApiError as e:
+                st.session_state.pop("rec_res", None)
+                show_error(e)
+        if not picked:
+            st.info("Pick at least one movie to get started.")
+        res = st.session_state.get("rec_res")
+        if res:
+            if not res["recommendations"]:
+                st.warning(res["note"])
+            else:
+                st.success(f"{len(res['recommendations'])} recommendations from {res['candidates']:,} candidate movies, based on {res['n_seeds']} rated movie(s).")
+                rc = st.columns(3)
+                for i, r in enumerate(res["recommendations"]):
+                    with rc[i % 3]:
+                        _rec_card(r, i + 1)
+                table = pd.DataFrame(res["recommendations"])
+                st.bar_chart(table.set_index("title")["match"], color="#2F5BEA")
+                csv_button("Download recommendations (CSV)", table, "recommendations.csv", "dl_rec")
+    with t_eval:
+        st.markdown("A fair test: for random real users, **hide one movie they liked** (rated 4-5), recommend from their other likes, "
+                    "and check whether the hidden movie shows up in the top *k*. Compared against just recommending the most popular movies.")
+        e1, e2 = st.columns(2)
+        nu = e1.slider("Users to test", 50, 1000, 300, 50)
+        k = e2.slider("Top k", 5, 30, 10)
+        if st.button("Run offline evaluation", icon=":material/fact_check:"):
+            try:
+                with st.spinner("Evaluating..."):
+                    st.session_state["rec_eval"] = call("GET", "/api/recommender/evaluate", lambda: recommender.evaluate(nu, k, 42),
+                                                        params={"n_users": nu, "k": k})
+            except ApiError as e:
+                show_error(e)
+        ev = st.session_state.get("rec_eval")
+        if ev:
+            m = st.columns(3)
+            m[0].metric("Recommender hit rate", f"{ev['hit_rate']:.1%}")
+            m[1].metric("Popularity baseline", f"{ev['popularity_baseline_hit_rate']:.1%}")
+            m[2].metric("Improvement", f"{ev['lift']}x")
+            st.bar_chart(pd.DataFrame({"hit rate": [ev["hit_rate"], ev["popularity_baseline_hit_rate"]]}, index=["Recommender", "Popular movies"]), color="#2F5BEA")
+            st.caption(ev["explanation"])
+
+
+# ------------------------------------------------------------------ Module 7
+def page_automl():
+    page_header("model_training", "CSV AutoML Lab")
+    st.markdown("Upload **your own CSV** (up to 10 MB), choose the column to predict, and five models are trained and compared on a "
+                "hold-out split. The task (classification or regression) is detected automatically.")
+    up = st.file_uploader("Upload a CSV file", type=["csv"], key="automl_up")
+    if st.button("No file handy? Use the Titanic CSV", icon=":material/dataset:"):
+        try:
+            st.session_state["automl_sample"] = benchmark._ensure(*benchmark.TITANIC).read_bytes()
+        except benchmark.DatasetUnavailable as e:
+            st.warning(str(e))
+    if up:
+        name, data = up.name, up.getvalue()
+        st.session_state.pop("automl_sample", None)
+    elif "automl_sample" in st.session_state:
+        name, data = "titanic.csv", st.session_state["automl_sample"]
+    else:
+        st.info("Upload a CSV to begin. Nothing is trained until you press the button.")
+        return
+    if len(data) > 10 * 1024 * 1024:
+        st.error("File is too large (max 10 MB).")
+        return
+    files = {"file": (name, data, "text/csv")}
+    try:
+        prof = call("POST", "/api/automl/profile", lambda: automl.profile(automl.read_csv(data)), files=files)
+    except ApiError as e:
+        show_error(e)
+        return
+    m = st.columns(3)
+    m[0].metric("Rows", f"{prof['rows']:,}"); m[1].metric("Columns", prof["columns"]); m[2].metric("Missing cells", f"{prof['missing_cells']:,}")
+    with st.expander("Column overview", expanded=False):
+        st.dataframe(df(prof["schema"]).drop(columns=["task_if_target"]), hide_index=True, width="stretch")
+    cols = [c["column"] for c in prof["schema"]]
+    tasks = {c["column"]: c["task_if_target"] for c in prof["schema"]}
+    s1, s2, s3 = st.columns([2, 1, 1])
+    target = s1.selectbox("Column to predict (target)", cols, index=cols.index("Survived") if name == "titanic.csv" and "Survived" in cols else len(cols) - 1)
+    test_size = s2.slider("Test share", 0.1, 0.5, 0.2, 0.05)
+    seed = s3.number_input("Random seed", 0, 9999, 42)
+    st.caption(f"Detected task: **{tasks[target]}**" + (" (few distinct values / text)" if tasks[target] == "classification" else " (continuous numbers)"))
+    if st.button("Train and compare models", type="primary", icon=":material/rocket_launch:"):
+        form = {"target": target, "test_size": str(test_size), "seed": str(int(seed))}
+        try:
+            with st.spinner("Training five models..."):
+                st.session_state["automl_res"] = call("POST", "/api/automl/run",
+                                                     lambda: automl.run_automl(automl.read_csv(data), target, test_size, int(seed)),
+                                                     files=files, data=form)
+        except ApiError as e:
+            st.session_state.pop("automl_res", None)
+            show_error(e)
+    res = st.session_state.get("automl_res")
+    if not res or res["target"] not in cols:
+        return
+    board = df(res["leaderboard"])
+    pm = res["primary_metric"]
+    good = board[board["model"] == res["best_model"]].iloc[0]
+    st.success(automl.summarize(res))
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Best model", res["best_model"])
+    k2.metric(pm, f"{good[pm]:.3f}")
+    k3.metric("Test rows", f"{res['split']['test']:,}")
+    section("Leaderboard")
+    st.dataframe(board, hide_index=True, width="stretch")
+    st.bar_chart(board.dropna(subset=[pm]).set_index("model")[pm], color="#2F5BEA")
+    csv_button("Download leaderboard (CSV)", board, "automl_leaderboard.csv", "dl_automl")
+    section("What mattered most", "Permutation importance on the test rows for the best model: how much the score drops when a column is shuffled.")
+    imp = df(res["importance"])
+    st.bar_chart(imp.set_index("feature")["importance"], color="#2F5BEA")
+    if res["dropped_columns"]:
+        with st.expander(f"Ignored columns ({len(res['dropped_columns'])})"):
+            st.dataframe(df(res["dropped_columns"]), hide_index=True, width="stretch")
+
+
 {OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
  "3. ResNet-18 Image Classification": page_classify, "4. YOLOv8 Object Detection": page_yolo,
- "5. RAG Document Q&A": page_rag}[module]()
+ "5. RAG Document Q&A": page_rag, "6. Movie Recommender": page_recommender, "7. CSV AutoML Lab": page_automl}[module]()
 
 st.markdown('<div class="app-footer">Big Data Term Project · Streamlit · FastAPI · scikit-learn · PyTorch · Gemini</div>',
             unsafe_allow_html=True)

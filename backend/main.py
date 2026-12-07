@@ -1,8 +1,8 @@
 """FastAPI backend. Run:  uvicorn backend.main:app --reload --port 8000"""
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from backend.schemas import CommentSchema, PredictSchema, SettingsSchema
-from core import autoreply, benchmark, rag, vision
+from backend.schemas import CommentSchema, PredictSchema, RecommendSchema, SettingsSchema
+from core import autoreply, automl, benchmark, rag, recommender, vision
 from core.llm import llm_configured
 
 app = FastAPI(title="AI Model Management Term Project API")
@@ -147,3 +147,33 @@ async def rag_qa(file: UploadFile = File(...), question: str = Form(...)):
         return rag.answer_question(file.filename or "document.txt", data, question)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- Module 6: movie recommender
+@app.get("/api/recommender/catalog")
+def recommender_catalog():
+    return {"movies": _run(recommender.catalog)}
+
+
+@app.post("/api/recommender/recommend")
+def recommender_recommend(body: RecommendSchema):
+    return _run(recommender.recommend, [m.model_dump() for m in body.liked], body.n, body.genres, body.min_ratings,
+                body.year_from, body.year_to)
+
+
+@app.get("/api/recommender/evaluate")
+def recommender_evaluate(n_users: int = 300, k: int = 10, seed: int = 42):
+    return _run(recommender.evaluate, n_users, k, seed)
+
+
+# ---------------------------------------------------------------- Module 7: CSV AutoML
+@app.post("/api/automl/profile")
+async def automl_profile(file: UploadFile = File(...)):
+    data = await _read_upload(file)
+    return _run(lambda: automl.profile(automl.read_csv(data)))
+
+
+@app.post("/api/automl/run")
+async def automl_run(file: UploadFile = File(...), target: str = Form(...), test_size: float = Form(0.2), seed: int = Form(42)):
+    data = await _read_upload(file)
+    return _run(lambda: automl.run_automl(automl.read_csv(data), target, test_size, seed))

@@ -37,3 +37,17 @@ class PredictSchema(BaseModel):
     parch: int = Field(ge=0, le=10)
     fare: float = Field(ge=0, le=1000)
     embarked: Literal["C", "Q", "S"]
+
+
+class LikedMovie(BaseModel):
+    title: str = Field(min_length=1)
+    rating: float = Field(ge=1, le=5)
+
+
+class RecommendSchema(BaseModel):
+    liked: list[LikedMovie] = Field(min_length=1, max_length=30)
+    n: int = Field(default=10, ge=1, le=50)
+    genres: Optional[list[str]] = None
+    min_ratings: int = Field(default=100, ge=1, le=5000)
+    year_from: Optional[int] = None
+    year_to: Optional[int] = None

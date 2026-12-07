@@ -71,3 +71,27 @@ def test_vision_pages_degrade_gracefully():
 def test_rag_chat_history():
     at = run("5. RAG Document Q&A")
     assert not at.exception
+
+
+def test_module6_and_7_pages_are_idle_until_used():
+    at = run("6. Movie Recommender")
+    assert not at.exception and not at.get("progress")
+    at = run("7. CSV AutoML Lab")
+    assert not at.exception and any("Upload a CSV" in i.value for i in at.info)
+
+
+def test_automl_page_with_titanic_sample():
+    at = run("7. CSV AutoML Lab")
+    [b for b in at.button if "Titanic CSV" in b.label][0].click().run()
+    assert not at.exception
+    [b for b in at.button if b.label == "Train and compare models"][0].click().run()
+    assert not at.exception and any("scored best" in s.value for s in at.success)
+
+
+def test_recommender_page_flow():
+    at = run("6. Movie Recommender")
+    [b for b in at.button if b.label == "Start the recommender"][0].click().run()
+    assert not at.exception
+    at.multiselect[0].set_value(["Toy Story (1995)", "Aladdin (1992)"]).run()
+    [b for b in at.button if b.label == "Recommend"][0].click().run()
+    assert not at.exception and any("recommendations from" in s.value for s in at.success)

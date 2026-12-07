@@ -1,7 +1,7 @@
 # AI & Data Analysis Integrated Web Service
 
 Streamlit UI (`frontend/app.py`) + FastAPI backend (`backend/`) + shared engine (`core/`).
-Modules: Gemini auto-reply webhook · Titanic 6-model benchmark & EDA · MovieLens EDA (2nd dataset, `wesm/pydata-book`) · ResNet-18 · YOLOv8 · RAG Q&A.
+Modules: Gemini auto-reply webhook · Titanic 6-model benchmark & EDA · MovieLens EDA (2nd dataset, `wesm/pydata-book`) · ResNet-18 · YOLOv8 · RAG Q&A (chat) · movie recommender (item-based CF on MovieLens 1M, with offline evaluation) · CSV AutoML lab (upload any CSV, five models compared).
 
 **Backend optional:** if `BACKEND_URL` is unset or unreachable (3 s connect timeout), the UI runs the same engine in-process and says so in the sidebar. This is what happens on Streamlit Cloud.
 
@@ -24,7 +24,7 @@ Streamlit alone also works (local engine). Set `BACKEND_URL=http://localhost:800
 | Name | Purpose |
 |---|---|
 | `GEMINI_API_KEY` | Gemini key. Without it: template replies / extractive RAG answers (clearly labelled). |
-| `GEMINI_MODEL` | Optional, default `gemini-3.5-flash-lite` |
+| `GEMINI_MODEL` | Optional, default `gemini-2.5-flash` |
 | `BACKEND_URL` | Optional FastAPI URL |
 
 Streamlit Cloud: *App → Settings → Secrets*, e.g. `GEMINI_API_KEY = "..."`.
