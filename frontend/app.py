@@ -47,6 +47,24 @@ def logo_data_uri() -> str:
 
 st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon=_page_icon(), layout="wide")
 
+
+def _lock_light_theme():
+    """Ask dark-mode extensions (Dark Reader etc.) to leave the page alone and declare a light colour scheme."""
+    import streamlit.components.v1 as components
+    components.html(
+        """<script>
+        const d = window.parent.document;
+        for (const [n, c] of [["darkreader-lock", ""], ["color-scheme", "light"], ["supported-color-schemes", "light"]]) {
+          if (!d.head.querySelector('meta[name="' + n + '"]')) {
+            const m = d.createElement("meta"); m.name = n; m.content = c; d.head.appendChild(m);
+          }
+        }
+        d.documentElement.style.colorScheme = "light";
+        </script>""", height=0)
+
+
+_lock_light_theme()
+
 # ------------------------------------------------------------------ design system
 ICONS = {  # original line icons (24x24, stroke = currentColor)
     "chat": '<path d="M4 5.5h16v10.5H10.5L6 19.5V16H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
