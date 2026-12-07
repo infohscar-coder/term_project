@@ -57,25 +57,47 @@ def _models():
     }
 
 
-@lru_cache(maxsize=1)
-def run_titanic_benchmark() -> dict:
-    """{model: {Recall, F1-Score, AUROC, PRAUC}}. Imputer/scaler are fit on the train split only (no leakage)."""
+MODEL_NAMES = ["KNN", "Logistic Regression", "Naive Bayes", "Decision Tree", "Random Forest", "XGBoost"]
+FEATURES = ["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare", "Embarked"]
+
+
+def _titanic_xy():
+    df = load_titanic()
+    X = df[FEATURES].copy()
+    X["Sex"] = X["Sex"].map({"male": 0, "female": 1})
+    X = pd.get_dummies(X, columns=["Embarked"], drop_first=True, dtype=float)  # baseline = Cherbourg
+    return X, df["Survived"]
+
+
+def _pipeline(name):
     from sklearn.impute import SimpleImputer
-    from sklearn.metrics import auc, f1_score, precision_recall_curve, recall_score, roc_auc_score
-    from sklearn.model_selection import train_test_split
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
 
-    df = load_titanic()
-    X = df[["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare", "Embarked"]].copy()
-    X["Sex"] = X["Sex"].map({"male": 0, "female": 1})
-    X = pd.get_dummies(X, columns=["Embarked"], drop_first=True, dtype=float)
-    y = df["Survived"]
-    X_tr, X_va, y_tr, y_va = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+    return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), _models()[name])
 
+
+def run_titanic_benchmark(models=None, test_size=0.2, seed=42) -> dict:
+    """{model: {Recall, F1-Score, AUROC, PRAUC}} for the chosen models. Preprocessing is fit on the train split only."""
+    names = list(models) if models else list(MODEL_NAMES)
+    bad = [n for n in names if n not in MODEL_NAMES]
+    if bad:
+        raise ValueError(f"Unknown model(s): {', '.join(bad)}. Choose from: {', '.join(MODEL_NAMES)}")
+    if not 0.1 <= float(test_size) <= 0.5:
+        raise ValueError("test_size must be between 0.1 and 0.5")
+    return _benchmark(tuple(names), round(float(test_size), 3), int(seed))
+
+
+@lru_cache(maxsize=32)
+def _benchmark(names, test_size, seed) -> dict:
+    from sklearn.metrics import auc, f1_score, precision_recall_curve, recall_score, roc_auc_score
+    from sklearn.model_selection import train_test_split
+
+    X, y = _titanic_xy()
+    X_tr, X_va, y_tr, y_va = train_test_split(X, y, test_size=test_size, random_state=seed, stratify=y)
     out = {}
-    for name, model in _models().items():
-        pipe = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), model)
+    for name in names:
+        pipe = _pipeline(name)
         pipe.fit(X_tr, y_tr)
         pred, prob = pipe.predict(X_va), pipe.predict_proba(X_va)[:, 1]
         prec, rec, _ = precision_recall_curve(y_va, prob)
@@ -86,6 +108,40 @@ def run_titanic_benchmark() -> dict:
             "PRAUC": round(float(auc(rec, prec)), 4),
         }
     return out
+
+
+@lru_cache(maxsize=8)
+def _fitted(name):
+    X, y = _titanic_xy()
+    pipe = _pipeline(name)
+    pipe.fit(X, y)
+    return pipe, list(X.columns)
+
+
+def predict_titanic(model, pclass, sex, age, sibsp, parch, fare, embarked) -> dict:
+    """Survival probability for one passenger typed in by the user (model trained on all rows)."""
+    if model not in MODEL_NAMES:
+        raise ValueError(f"Unknown model '{model}'.")
+    if int(pclass) not in (1, 2, 3):
+        raise ValueError("Passenger class must be 1, 2 or 3.")
+    if sex not in ("male", "female"):
+        raise ValueError("Sex must be 'male' or 'female'.")
+    if embarked not in ("C", "Q", "S"):
+        raise ValueError("Embarked must be C, Q or S.")
+    if not 0 <= float(age) <= 100:
+        raise ValueError("Age must be between 0 and 100.")
+    if min(int(sibsp), int(parch)) < 0 or float(fare) < 0:
+        raise ValueError("Siblings/spouses, parents/children and fare cannot be negative.")
+    pipe, cols = _fitted(model)
+    row = {"Pclass": int(pclass), "Sex": 1 if sex == "female" else 0, "Age": float(age), "SibSp": int(sibsp),
+           "Parch": int(parch), "Fare": float(fare), "Embarked_Q": float(embarked == "Q"), "Embarked_S": float(embarked == "S")}
+    prob = float(pipe.predict_proba(pd.DataFrame([row])[cols])[:, 1][0])
+    return {"model": model, "survival_probability": round(prob, 4), "prediction": "Survived" if prob >= 0.5 else "Did not survive"}
+
+
+def titanic_records() -> list:
+    df = load_titanic()
+    return df.astype(object).where(df.notna(), None).to_dict("records")
 
 
 @lru_cache(maxsize=1)
@@ -125,6 +181,15 @@ def movielens_eda() -> dict:
     per_movie = data.groupby("title")["rating"].agg(mean_rating="mean", n="count")
     top = per_movie[per_movie["n"] >= 250].sort_values("mean_rating", ascending=False).head(10).reset_index().round(4)
     order = list(AGE_GROUPS.values())
+    pm = data.groupby(["movie_id", "title", "genres"]).agg(mean_rating=("rating", "mean"), n=("rating", "size")).reset_index()
+    gm = data.pivot_table(index="movie_id", columns="gender", values="rating", aggfunc="mean")
+    pm = pm.merge(gm.rename(columns={"M": "mean_male", "F": "mean_female"}), left_on="movie_id", right_index=True, how="left")
+    pm["year"] = pd.to_numeric(pm["title"].str.extract(r"\((\d{4})\)\s*$")[0], errors="coerce")
+    movies_tbl = pm.drop(columns="movie_id").round(3)
+    movies_tbl = movies_tbl.astype(object).where(movies_tbl.notna(), None)
+    all_genres = (data.assign(genre=data["genres"].str.split("|")).explode("genre")
+                  .groupby("genre")["rating"].agg(mean_rating="mean", n="count").reset_index()
+                  .sort_values("n", ascending=False).round(4))
     by_age = g("age_group").set_index("age_group").loc[order].reset_index()
     return {
         "source": "wesm/pydata-book @ 3rd-edition/datasets/movielens",
@@ -134,6 +199,8 @@ def movielens_eda() -> dict:
         "mean_by_age": by_age.to_dict("records"),
         "top_genres": genre.to_dict("records"),
         "top_movies": top.to_dict("records"),
+        "movies": movies_tbl.to_dict("records"),
+        "all_genres": all_genres.to_dict("records"),
         "overall_mean_rating": round(float(data["rating"].mean()), 4),
         "sample": data[["user_id", "title", "rating", "gender", "age_group"]].head(8).to_dict("records"),
     }

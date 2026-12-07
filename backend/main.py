@@ -1,7 +1,7 @@
 """FastAPI backend. Run:  uvicorn backend.main:app --reload --port 8000"""
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from backend.schemas import CommentSchema, SettingsSchema
+from backend.schemas import CommentSchema, PredictSchema, SettingsSchema
 from core import autoreply, benchmark, rag, vision
 from core.llm import llm_configured
 
@@ -75,18 +75,30 @@ def put_settings(s: SettingsSchema):
 
 
 # ---------------------------------------------------------------- ML benchmark / EDA
-def _run(fn, *a):
+def _run(fn, *a, **kw):
     try:
-        return fn(*a)
+        return fn(*a, **kw)
     except benchmark.DatasetUnavailable as e:
         raise HTTPException(503, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, f"{type(e).__name__}: {e}")
 
 
 @app.get("/api/titanic/benchmark")
-def titanic_benchmark():
-    return _run(benchmark.run_titanic_benchmark)
+def titanic_benchmark(models: list[str] | None = Query(default=None), test_size: float = 0.2, seed: int = 42):
+    return _run(benchmark.run_titanic_benchmark, models, test_size, seed)
+
+
+@app.get("/api/titanic/data")
+def titanic_data():
+    return {"rows": _run(benchmark.titanic_records)}
+
+
+@app.post("/api/titanic/predict")
+def titanic_predict(p: PredictSchema):
+    return _run(benchmark.predict_titanic, p.model, p.pclass, p.sex, p.age, p.sibsp, p.parch, p.fare, p.embarked)
 
 
 @app.get("/api/titanic/eda")

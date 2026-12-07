@@ -37,10 +37,28 @@ def test_autoreply_rejects_empty_content():
     assert any("content" in e.value for e in at.error)
 
 
-def test_benchmark_page():
+def test_benchmark_page_options():
     at = run("2. Titanic ML Benchmark & EDA")
-    at.button[0].click().run()
+    # nothing runs until the user asks
+    assert not any("completed" in s.value for s in at.success)
+    at.multiselect[0].set_value(["KNN", "XGBoost"])
+    [b for b in at.button if b.label.startswith("Run Benchmark")][0].click().run()
     assert not at.exception and any("completed" in s.value for s in at.success)
+
+
+def test_titanic_predictor_and_eda_filters():
+    at = run("2. Titanic ML Benchmark & EDA")
+    [b for b in at.get("form_submit_button") if b.proto.label == "Predict survival"][0].click().run()
+    assert not at.exception
+    assert any("Survival probability" in str(p.proto.text) for p in at.get("progress"))
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Passengers"] == "891"
+
+
+def test_overview_open_button_navigates():
+    at = AppTest.from_file(APP, default_timeout=180).run()
+    at.button(key="open4").click().run()
+    assert at.sidebar.radio[0].value == "5. RAG Document Q&A" and not at.exception
 
 
 def test_vision_pages_degrade_gracefully():

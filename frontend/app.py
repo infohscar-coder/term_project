@@ -1,6 +1,7 @@
 """Streamlit UI. Talks to the FastAPI backend when BACKEND_URL is set and reachable (short timeouts),
 otherwise transparently runs the same engine in-process, so Streamlit Cloud works without a separate server."""
 import base64
+import importlib.metadata
 import importlib.util
 import sys
 import uuid
@@ -23,30 +24,60 @@ from core.llm import llm_configured
 BACKEND_URL = (get_secret("BACKEND_URL") or "").strip().rstrip("/")
 CONNECT_TIMEOUT, READ_TIMEOUT = 3, 60
 
-st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon="🤖", layout="wide")
+st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon=":material/hub:", layout="wide")
+
+# ------------------------------------------------------------------ design system
+ICONS = {  # original line icons (24x24, stroke = currentColor)
+    "chat": '<path d="M4 5.5h16v10.5H10.5L6 19.5V16H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    "chart": '<path d="M3.5 20.5h17"/><rect x="5" y="11" width="3.2" height="9.5" rx=".8"/><rect x="10.4" y="5" width="3.2" height="15.5" rx=".8"/><rect x="15.8" y="8.5" width="3.2" height="12" rx=".8"/>',
+    "image": '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"/>',
+    "scan": '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+    "doc": '<path d="M6.5 3.5h7.2l4.3 4.3v12.7h-11.5z"/><path d="M13.5 3.5v4.5h4.5"/><circle cx="11.2" cy="14" r="2.6"/><path d="M13.2 16l2.6 2.6"/>',
+    "rocket": '<path d="M14.5 4.5c3 0 5 2 5 5-2.8 3.2-5 4.6-8.2 4.9l-2.2-2.2c.3-3.2 1.7-5.4 4.9-7.7z"/><circle cx="14.6" cy="9.4" r="1.4"/><path d="M8.8 15.2L5 19M7.5 11.2l-3 .8M12.8 16.5l-.8 3"/>',
+    "arrow": '<path d="M7 17L17 7M9 7h8v8"/>',
+}
+BADGES = [("#2F5BEA", "#5B8DEF"), ("#0EA5A4", "#34D399"), ("#7C3AED", "#A78BFA"), ("#E11D74", "#FB7185"),
+          ("#F59E0B", "#FBBF24"), ("#0F766E", "#2DD4BF"), ("#1D4ED8", "#60A5FA"), ("#9333EA", "#C084FC")]
 
 CSS = """
 <style>
 :root{--brand:#2F5BEA;--ink:#1B2430;--muted:#6B7685;--line:#E3E8F1;}
-.block-container{padding-top:2rem;padding-bottom:3rem;max-width:1200px;}
+.block-container{padding-top:4.6rem;padding-bottom:3rem;max-width:1200px;}
 footer{visibility:hidden;}
+[data-testid="stHeaderActionElements"]{display:none;}
 h1,h2,h3{letter-spacing:-.01em;color:var(--ink);}
 [data-testid="stSidebar"]{border-right:1px solid var(--line);}
 [data-testid="stSidebar"] .block-container{padding-top:1.5rem;}
-.brand{font-weight:800;font-size:1.15rem;color:var(--ink);margin-bottom:.1rem;}
-.brand span{color:var(--brand);}
-.brand-sub{color:var(--muted);font-size:.8rem;margin-bottom:1rem;}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:.2rem;}
+.brand .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#1E3A8A,#2F5BEA 60%,#5B8DEF);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.95rem;}
+.brand b{font-size:1.05rem;color:var(--ink);} .brand b span{color:var(--brand);}
+.brand-sub{color:var(--muted);font-size:.78rem;margin:0 0 1rem 44px;}
 .hero{background:linear-gradient(135deg,#1E3A8A 0%,#2F5BEA 60%,#5B8DEF 100%);color:#fff;
   padding:26px 32px;border-radius:16px;margin-bottom:1.4rem;box-shadow:0 6px 18px rgba(47,91,234,.18);}
 .hero h1{color:#fff;font-size:1.9rem;margin:0 0 .3rem 0;padding:0;}
-.hero p{margin:0;opacity:.9;font-size:1rem;}
-.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;height:100%;
-  box-shadow:0 1px 2px rgba(16,24,40,.04);}
+.hero p{margin:0;opacity:.92;font-size:1rem;}
+.sec{margin:2rem 0 .9rem 0;}
+.sec h3{margin:0;font-size:1.35rem;} .sec p{margin:.15rem 0 0 0;color:var(--muted);font-size:.9rem;}
+.ico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;margin-bottom:.5rem;}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-height:235px;margin-bottom:10px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);transition:box-shadow .15s,transform .15s;}
+.card:hover{box-shadow:0 8px 20px rgba(16,24,40,.08);transform:translateY(-2px);}
 .card h4{margin:.2rem 0 .35rem 0;font-size:1.02rem;color:var(--ink);}
 .card p{margin:0;color:var(--muted);font-size:.88rem;line-height:1.45;}
-.card .icon{font-size:1.6rem;}
 .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.74rem;font-weight:600;margin-top:.6rem;}
 .pill.ok{background:#E7F8EF;color:#0F7B43;} .pill.warn{background:#FFF4DB;color:#8A5A00;}
+.techgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
+a.tech{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:14px 16px;text-decoration:none!important;color:var(--ink)!important;box-shadow:0 1px 2px rgba(16,24,40,.04);
+  transition:box-shadow .15s,transform .15s,border-color .15s;}
+a.tech:hover{border-color:var(--brand);box-shadow:0 8px 20px rgba(47,91,234,.14);transform:translateY(-2px);}
+a.tech .badge{flex:0 0 40px;height:40px;border-radius:11px;color:#fff;font-weight:800;font-size:.85rem;
+  display:flex;align-items:center;justify-content:center;}
+a.tech .txt{flex:1;min-width:0;} a.tech b{display:block;font-size:.97rem;}
+a.tech small{color:var(--muted);font-size:.78rem;}
+a.tech .go{color:var(--muted);display:flex;} a.tech:hover .go{color:var(--brand);}
+a.tech.off{opacity:.55;}
 [data-testid="stMetric"]{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
   box-shadow:0 1px 2px rgba(16,24,40,.04);}
 [data-testid="stMetricLabel"]{color:var(--muted);}
@@ -57,28 +88,53 @@ h1,h2,h3{letter-spacing:-.01em;color:var(--ink);}
 [data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:10px;overflow:hidden;}
 [data-testid="stForm"]{border:1px solid var(--line);border-radius:14px;background:#fff;padding:1.2rem 1.4rem;}
 [data-testid="stFileUploader"] section{border-radius:12px;background:#fff;}
+.crumb{color:var(--muted);font-size:.82rem;margin-bottom:.3rem;}
 .app-footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
 
 
+def svg(name: str, size: int = 22) -> str:
+    return (f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{ICONS[name]}</svg>')
+
+
 def hero(title: str, subtitle: str):
     st.markdown(f'<div class="hero"><h1>{title}</h1><p>{subtitle}</p></div>', unsafe_allow_html=True)
 
 
-def card(icon: str, title: str, text: str, pill: str = "", ok: bool = True):
+def section(title: str, subtitle: str = ""):
+    sub = f"<p>{subtitle}</p>" if subtitle else ""
+    st.markdown(f'<div class="sec"><h3>{title}</h3>{sub}</div>', unsafe_allow_html=True)
+
+
+def card(icon: str, title: str, text: str, pill: str = "", ok: bool = True, tone: int = 0):
+    c1, c2 = BADGES[tone % len(BADGES)]
     badge = f'<span class="pill {"ok" if ok else "warn"}">{pill}</span>' if pill else ""
-    st.markdown(f'<div class="card"><div class="icon">{icon}</div><h4>{title}</h4><p>{text}</p>{badge}</div>',
-                unsafe_allow_html=True)
+    st.markdown(f'<div class="card"><div class="ico" style="background:linear-gradient(135deg,{c1},{c2})">{svg(icon)}</div>'
+                f'<h4>{title}</h4><p>{text}</p>{badge}</div>', unsafe_allow_html=True)
+
+
+def page_header(material_icon: str, title: str):
+    st.markdown(f'<div class="crumb">AI & Data Analysis Integrated Web Service</div>', unsafe_allow_html=True)
+    st.header(f":material/{material_icon}: {title}")
 
 
 def has_pkg(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
+def pkg_version(dist: str):
+    try:
+        return importlib.metadata.version(dist)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def csv_button(label: str, frame: pd.DataFrame, filename: str, key: str):
-    st.download_button(label, frame.to_csv(index=False).encode("utf-8-sig"), filename, "text/csv", key=key)
+    st.download_button(label, frame.to_csv(index=False).encode("utf-8-sig"), filename, "text/csv", key=key,
+                       icon=":material/download:")
 
 
 class ApiError(Exception):
@@ -132,6 +188,7 @@ def df(records) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ sidebar
+OVERVIEW = "Overview"
 MODULES = [
     "1. Gemini Auto-Reply Webhook",
     "2. Titanic ML Benchmark & EDA",
@@ -139,11 +196,10 @@ MODULES = [
     "4. YOLOv8 Object Detection",
     "5. RAG Document Q&A",
 ]
-OVERVIEW = "🏠 Overview"
 with st.sidebar:
-    st.markdown('<div class="brand">AI & Data <span>Analysis</span></div>'
-                '<div class="brand-sub">Integrated web service · Term project</div>', unsafe_allow_html=True)
-    module = st.radio("Select AI Module", [OVERVIEW, *MODULES])
+    st.markdown('<div class="brand"><div class="logo">AI</div><b>AI & Data <span>Analysis</span></b></div>'
+                '<div class="brand-sub">Integrated web service</div>', unsafe_allow_html=True)
+    module = st.radio("Select AI Module", [OVERVIEW, *MODULES], key="nav")
     st.divider()
     if BACKEND_URL and backend_online(BACKEND_URL):
         st.success("Backend: online")
@@ -151,10 +207,47 @@ with st.sidebar:
         st.warning("Backend unreachable — using the built-in local engine.")
     else:
         st.info("Backend: not configured (BACKEND_URL). Using the built-in local engine.")
-    st.caption("Gemini key: " + ("✅ configured" if llm_configured() else "❌ not set — template/extractive fallbacks are used"))
+    st.caption(":material/check_circle: Gemini key configured" if llm_configured()
+               else ":material/error: Gemini key not set — template/extractive fallbacks are used")
+
+
+def go_to(target: str):
+    st.session_state["nav"] = target
 
 
 # ------------------------------------------------------------------ Overview
+TECH = [
+    ("Streamlit", "streamlit", "Web interface", "https://streamlit.io"),
+    ("FastAPI", "fastapi", "REST API & webhook", "https://fastapi.tiangolo.com"),
+    ("pandas", "pandas", "Data wrangling", "https://pandas.pydata.org"),
+    ("scikit-learn", "scikit-learn", "Classic ML models", "https://scikit-learn.org"),
+    ("XGBoost", "xgboost", "Gradient boosting", "https://xgboost.readthedocs.io"),
+    ("PyTorch", "torch", "ResNet-18 inference", "https://pytorch.org"),
+    ("Ultralytics", "ultralytics", "YOLOv8 detection", "https://docs.ultralytics.com"),
+    ("Google Gemini", "google-genai", "LLM replies & RAG", "https://ai.google.dev"),
+    ("Matplotlib", "matplotlib", "Charts", "https://matplotlib.org"),
+    ("Pydantic", "pydantic", "Input validation", "https://docs.pydantic.dev"),
+]
+
+
+ABBR = {"Streamlit": "St", "FastAPI": "Fa", "pandas": "Pd", "scikit-learn": "Sk", "XGBoost": "Xg", "PyTorch": "Pt",
+        "Ultralytics": "Ul", "Google Gemini": "Gm", "Matplotlib": "Mp", "Pydantic": "Py"}
+
+
+def tech_grid():
+    items = []
+    for i, (name, dist, role, url) in enumerate(TECH):
+        ver = pkg_version(dist)
+        c1, c2 = BADGES[i % len(BADGES)]
+        initials = ABBR.get(name, name[:2].title())
+        meta = f"{role} · v{ver}" if ver else f"{role} · not installed here"
+        items.append(
+            f'<a class="tech{"" if ver else " off"}" href="{url}" target="_blank" rel="noopener noreferrer">'
+            f'<span class="badge" style="background:linear-gradient(135deg,{c1},{c2})">{initials}</span>'
+            f'<span class="txt"><b>{name}</b><small>{meta}</small></span><span class="go">{svg("arrow", 18)}</span></a>')
+    st.markdown(f'<div class="techgrid">{"".join(items)}</div>', unsafe_allow_html=True)
+
+
 def page_overview():
     hero("AI & Data Analysis Integrated Web Service",
          "Auto-reply webhook · ML benchmark & EDA · image classification · object detection · document Q&A")
@@ -166,37 +259,43 @@ def page_overview():
     c[2].metric("Comments handled", len(comments))
     c[3].metric("Failed", sum(r["status"] == "failed" for r in comments))
 
-    st.subheader("Modules")
+    section("Modules", "Open any module to try it with your own input.")
     vision_ok = has_pkg("torch") and has_pkg("torchvision")
     yolo_ok = has_pkg("ultralytics")
     cards = [
-        ("💬", "Gemini Auto-Reply Webhook", "Validated webhook with duplicate protection, status tracking, settings and error log.", "Ready", True),
-        ("📊", "Titanic Benchmark & EDA", "Six models compared on Recall, F1, AUROC and PRAUC, plus a second dataset (MovieLens).", "Ready", True),
-        ("🖼️", "ResNet-18 Classification", "Cat vs. dog prediction with confidence bars and top-5 classes.", "Ready" if vision_ok else "Needs PyTorch", vision_ok),
-        ("🔍", "YOLOv8 Detection", "Bounding boxes, class counts and a detections table on your own images.", "Ready" if yolo_ok else "Needs ultralytics", yolo_ok),
-        ("📚", "RAG Document Q&A", "Upload a TXT/PDF and get answers grounded in the document, or a clear 'not found'.", "Ready", True),
+        ("chat", "Gemini Auto-Reply Webhook", "Validated webhook with duplicate protection, status tracking, settings and error log.", "Ready", True),
+        ("chart", "Titanic Benchmark & EDA", "Compare six models, explore the data with filters, predict a passenger, and browse MovieLens.", "Ready", True),
+        ("image", "ResNet-18 Classification", "Cat vs. dog prediction with confidence bars and top-5 classes.", "Ready" if vision_ok else "Needs PyTorch", vision_ok),
+        ("scan", "YOLOv8 Detection", "Bounding boxes, class counts and a detections table on your own images.", "Ready" if yolo_ok else "Needs ultralytics", yolo_ok),
+        ("doc", "RAG Document Q&A", "Upload a TXT/PDF and get answers grounded in the document, or a clear 'not found'.", "Ready", True),
     ]
     cols = st.columns(3)
     for i, (ic, t, d, pill, ok) in enumerate(cards):
         with cols[i % 3]:
-            card(ic, t, d, pill, ok)
+            card(ic, t, d, pill, ok, tone=i)
+            st.button("Open module", key=f"open{i}", on_click=go_to, args=(MODULES[i],), width="stretch")
             st.write("")
     with cols[2]:
-        card("🧭", "How to use", "Pick a module in the sidebar. Each page runs on its own with sample-ready defaults.", "Tip")
+        card("rocket", "Quick start", "Pick a module here or in the sidebar. Every page waits for your input — nothing runs until you press its button.", "Tip", True, tone=5)
 
-    st.subheader("Technology")
-    st.caption("Streamlit · FastAPI · scikit-learn · XGBoost · PyTorch (ResNet-18) · Ultralytics (YOLOv8) · Google Gemini · TF-IDF retrieval")
+    section("Technology stack", "Everything this service is built with — click a card to open its documentation.")
+    tech_grid()
 
 
 # ------------------------------------------------------------------ Module 1
+def _local_submit(payload):
+    rec, created = autoreply.process_comment(payload)
+    return {"accepted": True, "duplicate": not created, **rec}
+
+
 def page_autoreply():
-    st.header("💬 Gemini Auto-Reply Webhook")
+    page_header("forum", "Gemini Auto-Reply Webhook")
     t_submit, t_queue, t_settings, t_errors = st.tabs(["Submit comment", "Queue & history", "Settings", "Errors"])
 
     with t_submit:
         if "cid" not in st.session_state:
             st.session_state["cid"] = f"c-{uuid.uuid4().hex[:8]}"
-        if st.button("🆕 Generate a new comment_id"):
+        if st.button("Generate a new comment_id", icon=":material/autorenew:"):
             st.session_state["cid"] = f"c-{uuid.uuid4().hex[:8]}"
         with st.form("comment_form"):
             c1, c2, c3 = st.columns(3)
@@ -204,7 +303,7 @@ def page_autoreply():
             post_id = c2.text_input("post_id", value="post-1")
             author = c3.text_input("author")
             content = st.text_area("content", height=120)
-            go = st.form_submit_button("Send to webhook", type="primary")
+            go = st.form_submit_button("Send to webhook", type="primary", icon=":material/send:")
         if go:
             payload = dict(comment_id=comment_id, post_id=post_id, author=author, content=content)
             try:
@@ -224,7 +323,7 @@ def page_autoreply():
 
     with t_queue:
         status = st.selectbox("Filter by status", ["all", *autoreply.STATUSES])
-        st.button("🔄 Refresh")
+        st.button("Refresh", icon=":material/refresh:")
         try:
             rows = call("GET", "/comments", lambda: autoreply.STORE.all(),
                         params={"status": status} if status != "all" else None)
@@ -233,7 +332,7 @@ def page_autoreply():
             if rows:
                 d = df(rows)[["comment_id", "post_id", "author", "content", "status", "reply_source", "ai_reply", "error"]]
                 st.dataframe(d, width="stretch", hide_index=True)
-                csv_button("⬇️ Export comments (CSV)", d, "comments.csv", "dl_comments")
+                csv_button("Export comments (CSV)", d, "comments.csv", "dl_comments")
                 c = d["status"].value_counts()
                 cols = st.columns(4)
                 for col, s in zip(cols, autoreply.STATUSES):
@@ -273,11 +372,6 @@ def page_autoreply():
             show_error(e)
 
 
-def _local_submit(payload):
-    rec, created = autoreply.process_comment(payload)
-    return {"accepted": True, "duplicate": not created, **rec}
-
-
 # ------------------------------------------------------------------ Module 2
 def plot_metrics(metrics_df: pd.DataFrame):
     fig, ax = plt.subplots(figsize=(11, 5.5), constrained_layout=True)
@@ -292,64 +386,192 @@ def plot_metrics(metrics_df: pd.DataFrame):
     ax.set_xticklabels(metrics_df.index, rotation=20, ha="right")
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("Score")
-    ax.set_title("Titanic: 6-model comparison")
+    ax.set_title("Titanic: model comparison")
     ax.grid(axis="y", alpha=0.3)
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)  # outside the plot -> no overlap
     return fig
 
 
-def page_titanic():
-    st.header("📊 ML Benchmark & EDA")
-    t_bench, t_eda, t_second = st.tabs(["Titanic benchmark", "Titanic EDA", "2nd dataset: MovieLens (pydata-book)"])
-    with t_bench:
-        st.markdown("Recall, F1-Score, AUROC and PRAUC for 6 models (stratified 80/20 split, preprocessing fit on train only).")
-        if st.button("Run Benchmark & Evaluate Models", type="primary"):
+AGE_BINS = [0, 12, 18, 30, 50, 120]
+AGE_LABELS = ["Child (0-12)", "Teen (13-18)", "Young adult (19-30)", "Adult (31-50)", "Senior (51+)"]
+
+
+def tab_titanic_benchmark():
+    st.markdown("Pick the models and split settings, then run. Metrics: **Recall, F1-Score, AUROC, PRAUC** "
+                "(stratified split, preprocessing fit on the training part only).")
+    c1, c2, c3 = st.columns([3, 1, 1])
+    chosen = c1.multiselect("Models", benchmark.MODEL_NAMES, default=benchmark.MODEL_NAMES)
+    test_size = c2.slider("Test size", 0.1, 0.5, 0.2, 0.05)
+    seed = c3.number_input("Random seed", 0, 9999, 42)
+    shown = st.multiselect("Metrics to show", benchmark.METRICS, default=benchmark.METRICS)
+    if st.button("Run Benchmark & Evaluate Models", type="primary", icon=":material/play_arrow:"):
+        if not chosen:
+            st.warning("Select at least one model.")
+        else:
             try:
                 with st.spinner("Training models..."):
-                    res = call("GET", "/api/titanic/benchmark", benchmark.run_titanic_benchmark)
-                m = pd.DataFrame(res).T[benchmark.METRICS]
-                st.success("Benchmark completed.")
-                best = st.columns(4)
-                for col, metric in zip(best, benchmark.METRICS):
-                    col.metric(f"Best {metric}", m[metric].idxmax(), f"{m[metric].max():.4f}")
-                st.dataframe(m.style.highlight_max(axis=0, color="#CDEFD9").format("{:.4f}"), width="stretch")
-                st.pyplot(plot_metrics(m), width="stretch")
-                csv_button("⬇️ Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
+                    res = call("GET", "/api/titanic/benchmark", lambda: benchmark.run_titanic_benchmark(chosen, test_size, int(seed)),
+                               params={"models": chosen, "test_size": test_size, "seed": int(seed)})
+                st.session_state["bench"] = (pd.DataFrame(res).T[benchmark.METRICS], test_size, int(seed))
             except ApiError as e:
                 show_error(e)
-    with t_eda:
+    if "bench" in st.session_state:
+        m_all, ts, sd = st.session_state["bench"]
+        if not shown:
+            st.info("Choose at least one metric to display.")
+            return
+        m = m_all[shown]
+        st.success("Benchmark completed.")
+        st.caption(f"Test size {ts:.0%} · seed {sd} · {len(m)} model(s)")
+        best = st.columns(len(shown))
+        for col, metric in zip(best, shown):
+            col.metric(f"Best {metric}", m[metric].idxmax(), f"{m[metric].max():.4f}")
+        st.dataframe(m.style.highlight_max(axis=0, color="#CDEFD9").format("{:.4f}"), width="stretch")
+        st.pyplot(plot_metrics(m), width="stretch")
+        csv_button("Download results (CSV)", m.reset_index(names="Model"), "titanic_benchmark.csv", "dl_bench")
+
+
+def tab_titanic_eda():
+    try:
+        d = df(call("GET", "/api/titanic/data", lambda: {"rows": benchmark.titanic_records()})["rows"])
+    except ApiError as e:
+        show_error(e)
+        return
+    d["Embarked"] = d["Embarked"].fillna("Unknown")
+    d["Age group"] = pd.cut(d["Age"], AGE_BINS, labels=AGE_LABELS)
+    st.markdown("Filter the passengers, choose how to group them, and inspect the rows.")
+    f1, f2, f3 = st.columns(3)
+    sex = f1.multiselect("Sex", sorted(d["Sex"].unique()), default=sorted(d["Sex"].unique()))
+    pcl = f2.multiselect("Passenger class", sorted(d["Pclass"].unique()), default=sorted(d["Pclass"].unique()))
+    emb = f3.multiselect("Port of embarkation", sorted(d["Embarked"].unique()), default=sorted(d["Embarked"].unique()))
+    g1, g2, g3 = st.columns([2, 2, 1])
+    age_lo, age_hi = g1.slider("Age range", 0, 80, (0, 80))
+    fare_max = int(-(-d["Fare"].max() // 1))  # round up so the top fare is included
+    fare_lo, fare_hi = g2.slider("Fare range", 0, fare_max, (0, fare_max))
+    unk = g3.checkbox("Include unknown age", value=True)
+    age_ok = d["Age"].between(age_lo, age_hi) | (d["Age"].isna() & unk)
+    f = d[d["Sex"].isin(sex) & d["Pclass"].isin(pcl) & d["Embarked"].isin(emb) & age_ok & d["Fare"].between(fare_lo, fare_hi)]
+    if f.empty:
+        st.info("No passengers match these filters.")
+        return
+    m = st.columns(4)
+    m[0].metric("Passengers", len(f))
+    m[1].metric("Survival rate", f"{f['Survived'].mean():.1%}")
+    m[2].metric("Average age", f"{f['Age'].mean():.1f}")
+    m[3].metric("Average fare", f"{f['Fare'].mean():.1f}")
+
+    section("Build a chart")
+    b1, b2 = st.columns(2)
+    group = b1.selectbox("Group by", ["Sex", "Pclass", "Embarked", "Age group", "SibSp", "Parch"])
+    measure = b2.selectbox("Measure", ["Survival rate", "Passenger count", "Average age", "Average fare"])
+    gb = f.groupby(group, observed=True)
+    series = {"Survival rate": gb["Survived"].mean(), "Passenger count": gb.size(), "Average age": gb["Age"].mean(),
+              "Average fare": gb["Fare"].mean()}[measure]
+    chart = series.rename(measure).to_frame()
+    chart.index = chart.index.astype(str)
+    st.bar_chart(chart, color="#2F5BEA")
+
+    section("Browse the data")
+    q = st.text_input("Search passenger name")
+    cols = st.multiselect("Columns", list(d.columns), default=["Name", "Survived", "Pclass", "Sex", "Age", "Fare", "Embarked"])
+    view = f[f["Name"].str.contains(q, case=False, na=False)] if q else f
+    st.caption(f"{len(view)} row(s)")
+    st.dataframe(view[cols] if cols else view, width="stretch", hide_index=True)
+    csv_button("Download filtered data (CSV)", view[cols] if cols else view, "titanic_filtered.csv", "dl_titanic")
+    miss = d.drop(columns=["Age group"]).replace("Unknown", pd.NA).isna().sum()
+    with st.expander("Missing values per column"):
+        st.dataframe(miss[miss > 0].rename("missing").reset_index().rename(columns={"index": "column"}), hide_index=True)
+
+
+def tab_titanic_predict():
+    st.markdown("Describe a passenger and a model estimates their chance of survival (trained on the full Titanic data).")
+    with st.form("predict_form"):
+        c1, c2, c3 = st.columns(3)
+        model = c1.selectbox("Model", benchmark.MODEL_NAMES, index=1)
+        pclass = c2.radio("Passenger class", [1, 2, 3], index=2, horizontal=True)
+        sex = c3.radio("Sex", ["female", "male"], horizontal=True)
+        d1, d2, d3, d4 = st.columns(4)
+        age = d1.number_input("Age", 0.0, 100.0, 30.0, 1.0)
+        sibsp = d2.number_input("Siblings / spouses aboard", 0, 10, 0)
+        parch = d3.number_input("Parents / children aboard", 0, 10, 0)
+        fare = d4.number_input("Fare", 0.0, 1000.0, 15.0, 1.0)
+        embarked = st.selectbox("Port of embarkation", ["S", "C", "Q"], format_func=lambda x: {"S": "Southampton (S)", "C": "Cherbourg (C)", "Q": "Queenstown (Q)"}[x])
+        go = st.form_submit_button("Predict survival", type="primary", icon=":material/psychology:")
+    if go:
+        body = dict(model=model, pclass=int(pclass), sex=sex, age=float(age), sibsp=int(sibsp), parch=int(parch),
+                    fare=float(fare), embarked=embarked)
         try:
-            eda = call("GET", "/api/titanic/eda", benchmark.titanic_eda)
-            c = st.columns(3)
-            c[0].metric("Rows", eda["shape"][0]); c[1].metric("Columns", eda["shape"][1])
-            c[2].metric("Overall survival", f"{eda['survival_rate']:.1%}")
-            a, b = st.columns(2)
-            a.subheader("Survival by sex"); a.bar_chart(df(eda["by_sex"]).set_index("Sex")["survival_rate"])
-            b.subheader("Survival by class"); b.bar_chart(df(eda["by_class"]).set_index("Pclass")["survival_rate"])
-            st.subheader("Missing values"); st.json(eda["missing"])
-            st.subheader("Preview"); st.dataframe(df(eda["head"]), width="stretch", hide_index=True)
+            res = call("POST", "/api/titanic/predict", lambda: benchmark.predict_titanic(**body), json=body)
+            p = res["survival_probability"]
+            r1, r2 = st.columns([1, 2])
+            r1.metric("Prediction", res["prediction"])
+            r2.progress(p, text=f"Survival probability: {p:.1%} ({res['model']})")
         except ApiError as e:
             show_error(e)
-    with t_second:
-        st.markdown("MovieLens 1M from `wesm/pydata-book` (3rd-edition/datasets/movielens) — first load downloads ~24 MB.")
-        if st.button("Load & analyse MovieLens", type="primary"):
-            try:
-                with st.spinner("Loading dataset..."):
-                    st.session_state["ml"] = call("GET", "/api/movielens/eda", benchmark.movielens_eda)
-            except ApiError as e:
-                show_error(e)
-        d = st.session_state.get("ml")
-        if d:
-            c = st.columns(4)
-            for col, (k, v) in zip(c, d["sizes"].items()):
-                col.metric(k.title(), f"{v:,}")
-            c[3].metric("Mean rating", d["overall_mean_rating"])
-            a, b = st.columns(2)
-            a.subheader("Rating distribution"); a.bar_chart(df(d["rating_dist"]).set_index("rating")["count"])
-            b.subheader("Mean rating by age group"); b.bar_chart(df(d["mean_by_age"]).set_index("age_group")["mean_rating"])
-            st.subheader("Mean rating by gender"); st.dataframe(df(d["mean_by_gender"]), hide_index=True)
-            st.subheader("Most-rated genres"); st.dataframe(df(d["top_genres"]), width="stretch", hide_index=True)
-            st.subheader("Top movies (≥250 ratings)"); st.dataframe(df(d["top_movies"]), width="stretch", hide_index=True)
+
+
+def tab_movielens():
+    st.markdown("MovieLens 1M from `wesm/pydata-book` (3rd-edition/datasets/movielens). The first load downloads about 24 MB.")
+    if st.button("Load MovieLens dataset", type="primary", icon=":material/cloud_download:"):
+        try:
+            with st.spinner("Loading dataset..."):
+                st.session_state["ml"] = call("GET", "/api/movielens/eda", benchmark.movielens_eda)
+        except ApiError as e:
+            show_error(e)
+    d = st.session_state.get("ml")
+    if not d:
+        return
+    c = st.columns(4)
+    for col, (k, v) in zip(c, d["sizes"].items()):
+        col.metric(k.title(), f"{v:,}")
+    c[3].metric("Mean rating", d["overall_mean_rating"])
+
+    section("Explore the movies")
+    movies = df(d["movies"])
+    genres = [g["genre"] for g in d["all_genres"]]
+    e1, e2 = st.columns([2, 2])
+    q = e1.text_input("Search title")
+    pick = e2.multiselect("Genres (movie must match all)", genres)
+    e3, e4, e5 = st.columns(3)
+    min_n = e3.slider("Minimum number of ratings", 1, 1000, 100)
+    sort_by = e4.selectbox("Sort by", ["mean_rating", "n", "year", "title"], format_func=lambda x: {"mean_rating": "Average rating", "n": "Number of ratings", "year": "Release year", "title": "Title"}[x])
+    top_n = e5.slider("Rows to show", 5, 50, 15)
+    f = movies[movies["n"] >= min_n]
+    if q:
+        f = f[f["title"].str.contains(q, case=False, na=False)]
+    for g in pick:
+        f = f[f["genres"].str.contains(g, regex=False)]
+    f = f.sort_values(sort_by, ascending=(sort_by == "title")).head(top_n)
+    if f.empty:
+        st.info("No movies match these filters.")
+    else:
+        st.dataframe(f[["title", "genres", "year", "mean_rating", "n", "mean_male", "mean_female"]], width="stretch", hide_index=True)
+        csv_button("Download this list (CSV)", f, "movielens_selection.csv", "dl_ml")
+        st.bar_chart(f.set_index("title")["mean_rating"], color="#2F5BEA")
+
+    section("Breakdowns")
+    view = st.radio("Show", ["Rating distribution", "By age group", "By gender", "Genres"], horizontal=True)
+    if view == "Rating distribution":
+        st.bar_chart(df(d["rating_dist"]).set_index("rating")["count"], color="#2F5BEA")
+    elif view == "By age group":
+        st.bar_chart(df(d["mean_by_age"]).set_index("age_group")["mean_rating"], color="#2F5BEA")
+    elif view == "By gender":
+        st.dataframe(df(d["mean_by_gender"]), hide_index=True, width="stretch")
+    else:
+        st.dataframe(df(d["all_genres"]), hide_index=True, width="stretch")
+
+
+def page_titanic():
+    page_header("monitoring", "ML Benchmark & EDA")
+    t1, t2, t3, t4 = st.tabs(["Titanic benchmark", "Titanic EDA", "Survival predictor", "2nd dataset: MovieLens (pydata-book)"])
+    with t1:
+        tab_titanic_benchmark()
+    with t2:
+        tab_titanic_eda()
+    with t3:
+        tab_titanic_predict()
+    with t4:
+        tab_movielens()
 
 
 # ------------------------------------------------------------------ Modules 3 & 4
@@ -359,13 +581,13 @@ def _upload(label):
 
 
 def page_classify():
-    st.header("🖼️ ResNet-18 Image Classification (Cat vs. Dog)")
+    page_header("image", "ResNet-18 Image Classification (Cat vs. Dog)")
     up = _upload("Upload an image (cat or dog)...")
     if not up:
         return
     left, right = st.columns(2)
     left.image(up[1], caption="Uploaded image", width="stretch")
-    if right.button("Classify Image", type="primary"):
+    if right.button("Classify Image", type="primary", icon=":material/play_arrow:"):
         try:
             with st.spinner("Classifying..."):
                 res = call("POST", "/api/classify", lambda: vision.classify_image(up[1]), files={"file": up})
@@ -381,17 +603,20 @@ def page_classify():
 
 
 def page_yolo():
-    st.header("🔍 YOLOv8 Object Detection")
+    page_header("frame_inspect", "YOLOv8 Object Detection")
     up = _upload("Upload an image with objects...")
     if not up:
         return
     conf = st.slider("Confidence threshold", 0.05, 0.95, 0.25, 0.05)
-    if st.button("Run Object Detection", type="primary"):
+    if st.button("Run Object Detection", type="primary", icon=":material/play_arrow:"):
         try:
             with st.spinner("Running YOLOv8..."):
                 res = call("POST", "/api/yolo", lambda: vision.detect_objects(up[1], conf), files={"file": up})
             res["detections"] = [d for d in res["detections"] if d["confidence"] >= conf]
             res["count"] = len(res["detections"])
+            summary = {}
+            for d in res["detections"]:
+                summary[d["class"]] = summary.get(d["class"], 0) + 1
             a, b = st.columns(2)
             a.image(up[1], caption="Original", width="stretch")
             if res.get("annotated_png_b64"):
@@ -399,13 +624,13 @@ def page_yolo():
             else:
                 b.info("Annotated image not available — see the table below.")
             m = st.columns(3)
-            m[0].metric("Objects found", res["count"]); m[1].metric("Distinct classes", len(res["summary"]))
+            m[0].metric("Objects found", res["count"]); m[1].metric("Distinct classes", len(summary))
             m[2].metric("Model", res["model"])
             if res["detections"]:
                 s1, s2 = st.columns([1, 2])
-                s1.subheader("Counts"); s1.dataframe(pd.Series(res["summary"], name="count").rename_axis("class").reset_index(), hide_index=True)
+                s1.subheader("Counts"); s1.dataframe(pd.Series(summary, name="count").rename_axis("class").reset_index(), hide_index=True)
                 s2.subheader("Detections"); s2.dataframe(df(res["detections"]), hide_index=True, width="stretch")
-                csv_button("⬇️ Download detections (CSV)", df(res["detections"]), "detections.csv", "dl_det")
+                csv_button("Download detections (CSV)", df(res["detections"]), "detections.csv", "dl_det")
             else:
                 st.info("No objects detected at this threshold. Try lowering it.")
         except ApiError as e:
@@ -414,10 +639,10 @@ def page_yolo():
 
 # ------------------------------------------------------------------ Module 5
 def page_rag():
-    st.header("📚 RAG Document Q&A")
+    page_header("menu_book", "RAG Document Q&A")
     doc = st.file_uploader("Upload reference document (TXT/PDF)", type=["txt", "pdf"])
     q = st.text_input("Ask a question about the document")
-    if st.button("Get AI Answer", type="primary"):
+    if st.button("Get AI Answer", type="primary", icon=":material/search:"):
         if not doc or not q.strip():
             st.warning("Please upload a document and enter a question.")
             return
@@ -428,7 +653,8 @@ def page_rag():
                            files={"file": (doc.name, data, doc.type or "text/plain")}, data={"question": q})
             (st.success if res["grounded"] else st.warning)("Answer" if res["grounded"] else "Not found in the document")
             st.write(res["answer"])
-            st.download_button("⬇️ Download answer (TXT)", f"Q: {q}\n\nA: {res['answer']}\n".encode("utf-8"), "answer.txt", key="dl_rag")
+            st.download_button("Download answer (TXT)", f"Q: {q}\n\nA: {res['answer']}\n".encode("utf-8"), "answer.txt",
+                               key="dl_rag", icon=":material/download:")
             st.caption(f"Mode: {res['mode']} · chunks searched: {res['n_chunks']}")
             if res["sources"]:
                 with st.expander(f"Retrieved context ({len(res['sources'])})"):
@@ -439,8 +665,6 @@ def page_rag():
             show_error(e)
 
 
-if module != OVERVIEW:
-    st.caption("AI & Data Analysis Integrated Web Service")
 {OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,
  "3. ResNet-18 Image Classification": page_classify, "4. YOLOv8 Object Detection": page_yolo,
  "5. RAG Document Q&A": page_rag}[module]()

@@ -26,3 +26,14 @@ class SettingsSchema(BaseModel):
     language: Optional[Literal["auto", "English", "Korean"]] = None
     max_chars: Optional[int] = Field(default=None, ge=50, le=2000)
     signature: Optional[str] = Field(default=None, max_length=200)
+
+
+class PredictSchema(BaseModel):
+    model: str
+    pclass: int = Field(ge=1, le=3)
+    sex: Literal["male", "female"]
+    age: float = Field(ge=0, le=100)
+    sibsp: int = Field(ge=0, le=10)
+    parch: int = Field(ge=0, le=10)
+    fare: float = Field(ge=0, le=1000)
+    embarked: Literal["C", "Q", "S"]
