@@ -1259,10 +1259,9 @@ def _pipeline(res: dict | None = None):
     """The n8n workflow as a diagram. After a run, the steps that were used are highlighted."""
     def st_(used):
         return "" if res is None else (" on" if used else " skip")
-    ml = bool(res and res.get("ml"))
     gem = bool(res and res.get("written_by") == "Gemini")
     steps = [("Upload form", "file + language", True), ("Profile data", "rows, columns, gaps, stats", True),
-             ("Train models?", "optional: AutoML engine", ml), ("Use Gemini?", "optional: natural wording", gem),
+             ("Use Gemini?", "optional: natural wording", gem),
              ("Pick summary", "Gemini or built-in", True), ("Show result", "summary + downloads", True)]
     html = '<div class="flow">' + '<span class="farr">&rarr;</span>'.join(
         f'<div class="fnode{st_(u)}">{n}<small>{d}</small></div>' for n, d, u in steps) + "</div>"
@@ -1272,7 +1271,7 @@ def _pipeline(res: dict | None = None):
 def page_summarizer():
     page_header("insights", "File Summarizer (n8n workflow)")
     explain("Drop in a <b>CSV, JSON or TXT</b> file and get a short written summary: size, empty cells, duplicates and the most notable values. "
-            "For tables you can also train models on one column. The steps are the same as in the n8n workflow shown at the bottom of this page.")
+            "The steps are the same as in the n8n workflow shown at the bottom of this page.")
     up = st.file_uploader("Upload a CSV, JSON or TXT file (up to 10 MB)", type=["csv", "json", "txt"], key="sum_up")
     sc = st.columns([1, 1, 1, 2])
     for i, (label, rel) in enumerate(SAMPLE_FILES):
@@ -1302,9 +1301,10 @@ def page_summarizer():
                                                    lambda: summarizer.summarize_file(data, name, lang, target or None),
                                                    files={"file": (name, data)}, data={"language": lang, "target": target})
             st.session_state["sum_key"] = key
+            return True
         except ApiError as e:
-            st.session_state.pop("sum_res", None)
             show_error(e)
+            return False
 
     if st.button("Summarize", type="primary", icon=":material/summarize:"):
         run()
@@ -1313,6 +1313,8 @@ def page_summarizer():
         with st.container(border=True):
             st.markdown("\n\n".join(_escape_md(x) for x in res["summary"].split("\n") if x.strip()))
         st.caption(f"Written by: {res['written_by']}")
+        if res.get("ml_note"):
+            st.warning(res["ml_note"])
         p = res["profile"]
         if res["kind"] == "txt":
             m = st.columns(4)
@@ -1330,18 +1332,6 @@ def page_summarizer():
                      "min": c.get("min"), "median": c.get("median"), "mean": None if "mean" not in c else round(c["mean"], 3), "max": c.get("max"),
                      "most common": ", ".join(f"{t['value']} ({t['count']})" for t in c.get("top", []))} for c in p["columns"]]
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-            if res.get("ml"):
-                section("Model comparison", f"Predicting “{res['ml']['target']}” with five models on a hold-out split.")
-                board = df(res["ml"]["leaderboard"])
-                pm = res["ml"]["primary_metric"]
-                nice_bar(board.dropna(subset=[pm]).set_index("model")[pm], fmt=".3f")
-            else:
-                section("Add model training", "Pick a column to predict and the five AutoML models will be trained and compared.")
-                t1, t2 = st.columns([2, 1])
-                target = t1.selectbox("Column to predict", ["(none)", *res["column_names"]], key="sum_target")
-                if t2.button("Train models on this column", icon=":material/rocket_launch:", disabled=target == "(none)"):
-                    run(target)
-                    st.rerun()
         d1, d2, _ = st.columns([2, 2, 3])
         with d1:
             st.download_button("Download summary (TXT)", res["summary"].encode("utf-8"), "summary.txt", "text/plain", key="dl_sum_txt",
@@ -1353,7 +1343,7 @@ def page_summarizer():
 
 def _summarizer_about(res: dict | None):
     section("How it is built", "Built on an n8n workflow")
-    explain("This module follows the structure of an <b>n8n</b> workflow: upload form &rarr; profile the data &rarr; optional model training "
+    explain("This module follows the structure of an <b>n8n</b> workflow: upload form &rarr; profile the data "
             "&rarr; optional Gemini wording &rarr; summary. The website runs the same steps in Python, so it works without n8n; "
             "the workflow file lets anyone run the identical pipeline as an automation in their own n8n.")
     _pipeline(res)
@@ -1368,7 +1358,7 @@ def _summarizer_about(res: dict | None):
                     "2. Open http://localhost:5678 → Workflows → **Import from file** → choose the downloaded JSON.\n"
                     "3. Click **Publish**, open the **Upload form** node and copy its *Production URL*.\n"
                     "4. Open that link, upload a CSV, JSON or TXT file and press **Summarize**.\n\n"
-                    "Optional form fields: a target column plus this project's backend URL (to train models) and a Gemini key (for natural wording).")
+                    "Optional form fields: a target column plus this project's backend URL (optional, to train models) and a Gemini key (for natural wording).")
 
 
 {OVERVIEW: page_overview, "1. Gemini Auto-Reply Webhook": page_autoreply, "2. Titanic ML Benchmark & EDA": page_titanic,

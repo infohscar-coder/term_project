@@ -54,8 +54,7 @@ The JSON/CSV files can also be imported into other tools (for example a local n8
 
 ## Module 8: File Summarizer (n8n workflow)
 
-Upload a CSV, JSON or TXT file and get a written summary (size, empty cells, duplicates, notable values). For tables, an optional
-target column trains the five AutoML models. Gemini rewrites the text when a key is set in the environment / Streamlit Secrets;
+Upload a CSV, JSON or TXT file and get a written summary (size, empty cells, duplicates, notable values). Gemini rewrites the text when a key is set in the environment / Streamlit Secrets;
 otherwise the built-in summary is used. The page follows the structure of the n8n workflow in `n8n/summarize-data-file.json`
-(upload form -> profile -> optional AutoML -> optional Gemini -> summary); the workflow can be downloaded from the page.
+(upload form -> profile -> optional Gemini -> summary); the workflow can be downloaded from the page.
 Code: `core/summarizer.py`, endpoint `POST /api/summarize`.
