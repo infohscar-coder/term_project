@@ -1246,7 +1246,6 @@ def page_automl():
 
 # ------------------------------------------------------------------ Module 8
 SAMPLE_DIR = Path(__file__).resolve().parents[1] / "n8n"
-SAMPLE_FILES = [("Titanic CSV", "samples/titanic.csv"), ("Results JSON", "samples/automl-results.json"), ("Project notes TXT", "samples/project-notes.txt")]
 
 
 def _escape_md(text: str) -> str:
@@ -1273,19 +1272,10 @@ def page_summarizer():
     explain("Drop in a <b>CSV, JSON or TXT</b> file and get a short written summary: size, empty cells, duplicates and the most notable values. "
             "The steps are the same as in the n8n workflow shown at the bottom of this page.")
     up = st.file_uploader("Upload a CSV, JSON or TXT file (up to 10 MB)", type=["csv", "json", "txt"], key="sum_up")
-    sc = st.columns([1, 1, 1, 2])
-    for i, (label, rel) in enumerate(SAMPLE_FILES):
-        if sc[i].button(f"Try: {label}", key=f"sum_s{i}", icon=":material/description:"):
-            try:
-                st.session_state["sum_sample"] = (Path(rel).name, (SAMPLE_DIR / rel).read_bytes())
-            except OSError:
-                st.warning("The sample files are not available in this deployment.")
     if up:
         name, data = up.name, up.getvalue()
-    elif "sum_sample" in st.session_state:
-        name, data = st.session_state["sum_sample"]
     else:
-        st.info("Upload a file or try one of the samples. Nothing is analysed until you press Summarize.")
+        st.info("Upload a file to start. Nothing is analysed until you press Summarize.")
         _summarizer_about(None)
         return
     if len(data) > 10 * 1024 * 1024:

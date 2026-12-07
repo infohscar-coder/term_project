@@ -43,7 +43,5 @@ def test_bad_input_raises_value_error(data, name):
 def test_page_sample_flow():
     at = _page("8. File Summarizer (n8n)")
     assert not at.exception
-    at = _click(at, "Try: Titanic CSV")
-    at = _click(at, "Summarize")
     assert not at.exception
-    assert any(m.label == "Rows" for m in at.metric)
+    assert any("Upload a file to start" in i.value for i in at.info)
