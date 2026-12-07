@@ -33,7 +33,7 @@ def _load_resnet():
         import torchvision
         from torchvision import models
     except ImportError as e:
-        raise VisionUnavailable("PyTorch/torchvision are not installed (pip install -r requirements-vision.txt).") from e
+        raise VisionUnavailable(f"PyTorch/torchvision could not be imported: {e}") from e
     custom = MODELS_DIR / "resnet18_catdog.pt"
     try:
         if custom.exists():  # your fine-tuned 2-class weights: class 0 = cat, 1 = dog
@@ -78,8 +78,8 @@ def detect_objects(data: bytes, conf: float = 0.25) -> dict:
             local = MODELS_DIR / "yolov8n.pt"
             _cache["yolo"] = YOLO(str(local) if local.exists() else "yolov8n.pt")  # auto-downloads if absent
         yolo = _cache["yolo"]
-    except ImportError as e:
-        raise VisionUnavailable("ultralytics is not installed (pip install -r requirements-vision.txt).") from e
+    except ImportError as e:  # often a missing system library (libGL) on hosted Linux, not a missing package
+        raise VisionUnavailable(f"ultralytics could not be imported: {e}") from e
     except Exception as e:  # noqa: BLE001
         raise VisionUnavailable(f"YOLOv8 weights could not be loaded: {e}") from e
     try:

@@ -24,7 +24,28 @@ from core.llm import llm_configured
 BACKEND_URL = (get_secret("BACKEND_URL") or "").strip().rstrip("/")
 CONNECT_TIMEOUT, READ_TIMEOUT = 3, 60
 
-st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon=":material/hub:", layout="wide")
+LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "logo.png"
+APP_URL = (get_secret("APP_URL") or "https://yakob-term-project.streamlit.app/").strip()
+
+
+def _page_icon():
+    try:
+        from PIL import Image
+
+        return Image.open(LOGO_PATH)
+    except Exception:  # noqa: BLE001 - fall back to a built-in icon
+        return ":material/hub:"
+
+
+@st.cache_resource(show_spinner=False)
+def logo_data_uri() -> str:
+    try:
+        return "data:image/png;base64," + base64.b64encode(LOGO_PATH.read_bytes()).decode()
+    except OSError:
+        return ""
+
+
+st.set_page_config(page_title="AI & Data Analysis Integrated Web Service", page_icon=_page_icon(), layout="wide")
 
 # ------------------------------------------------------------------ design system
 ICONS = {  # original line icons (24x24, stroke = currentColor)
@@ -48,11 +69,13 @@ footer{visibility:hidden;}
 h1,h2,h3{letter-spacing:-.01em;color:var(--ink);}
 [data-testid="stSidebar"]{border-right:1px solid var(--line);}
 [data-testid="stSidebar"] .block-container{padding-top:1.5rem;}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:.2rem;}
-.brand .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#1E3A8A,#2F5BEA 60%,#5B8DEF);
+a.brand{display:flex;align-items:center;gap:12px;margin-bottom:.2rem;text-decoration:none!important;}
+a.brand img{height:54px;width:auto;transition:transform .15s;}
+a.brand:hover img{transform:scale(1.06);}
+.brand .logo{width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#1E3A8A,#2F5BEA 60%,#5B8DEF);
   display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:.95rem;}
 .brand b{font-size:1.05rem;color:var(--ink);} .brand b span{color:var(--brand);}
-.brand-sub{color:var(--muted);font-size:.78rem;margin:0 0 1rem 44px;}
+.brand-sub{color:var(--muted);font-size:.78rem;margin:0 0 1rem 56px;}
 .hero{background:linear-gradient(135deg,#1E3A8A 0%,#2F5BEA 60%,#5B8DEF 100%);color:#fff;
   padding:26px 32px;border-radius:16px;margin-bottom:1.4rem;box-shadow:0 6px 18px rgba(47,91,234,.18);}
 .hero h1{color:#fff;font-size:1.9rem;margin:0 0 .3rem 0;padding:0;}
@@ -197,7 +220,10 @@ MODULES = [
     "5. RAG Document Q&A",
 ]
 with st.sidebar:
-    st.markdown('<div class="brand"><div class="logo">AI</div><b>AI & Data <span>Analysis</span></b></div>'
+    _logo = logo_data_uri()
+    _mark = f'<img src="{_logo}" alt="Logo">' if _logo else '<div class="logo">AI</div>'
+    st.markdown(f'<a class="brand" href="{APP_URL}" target="_top" title="Back to the home page">{_mark}'
+                '<b>AI & Data <span>Analysis</span></b></a>'
                 '<div class="brand-sub">Integrated web service</div>', unsafe_allow_html=True)
     module = st.radio("Select AI Module", [OVERVIEW, *MODULES], key="nav")
     st.divider()
